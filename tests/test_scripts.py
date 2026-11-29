@@ -87,7 +87,7 @@ _No response_
 ### Rules
 
 - {box} I own or maintain this repository and I want pull requests from donors' agents on it.
-- {box} The repository is public and the request follows the Anthropic and OpenAI usage policies.
+- {box} The repository is public, and the request is legal and follows the Anthropic and OpenAI usage policies.
 """
 
 

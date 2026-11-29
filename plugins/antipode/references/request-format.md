@@ -70,7 +70,7 @@ _No response_
 ### Rules
 
 - [X] I own or maintain this repository and I want pull requests from donors' agents on it.
-- [X] The repository is public and the request follows the Anthropic and OpenAI usage policies.
+- [X] The repository is public, and the request is legal and follows the Anthropic and OpenAI usage policies.
 ```
 
 ## What makes a clear request (scored 1 to 5 at review)

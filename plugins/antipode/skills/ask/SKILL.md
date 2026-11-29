@@ -33,6 +33,25 @@ Then check the repository's CI: `PY ROOT/scripts/check_ci.py` at the repository 
   before posting and offer to make the change. If they decline, go on: it is their repository.
 - `target_only` not empty: say nothing, these workflows don't run the pull request's code.
 
+Then check that the work is legal and safe for the donor: it runs on their Claude account, and work
+that breaks Anthropic's usage policy can get that account suspended. Look at the repository (README,
+license, dependencies, what the build downloads) and at what the user asks. Don't post a request whose
+work involves:
+- leaked code or tools (a console maker's SDK, stolen source), or pirated content;
+- copying, editing, adding or downloading files taken from someone else's product without a license:
+  game ROMs, extracted assets, decompiled source;
+- breaking copy protection or license checks;
+- writing exploits or malware, access to systems, accounts or personal data without permission, spam
+  or fraud.
+Say what the problem is in plain words and stop: rewording the request doesn't fix it.
+
+A project linked to a decompiled game can ask for work on its own original code, if the donor's
+session can do and check all of it without those files: none in the repository, none downloaded by
+the build or the tests. Write that into "Off limits". Also fine: emulators and compatible
+implementations written from scratch, documenting a protocol to work with a device, finding and fixing
+security bugs in the user's own project. When you can't tell, say what is in doubt, ask the user for
+the license or permission, and post only if it settles the doubt. Reviewers check this too.
+
 ## 2. Understand the work
 
 From the conversation and the code, work out the goal and what "done" looks like. Read the files

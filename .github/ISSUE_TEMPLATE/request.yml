@@ -139,5 +139,5 @@ body:
       options:
         - label: I own or maintain this repository and I want pull requests from donors' agents on it.
           required: true
-        - label: The repository is public and the request follows the Anthropic and OpenAI usage policies.
+        - label: The repository is public, and the request is legal and follows the Anthropic and OpenAI usage policies.
           required: true
