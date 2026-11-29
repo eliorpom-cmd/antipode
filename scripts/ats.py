@@ -31,6 +31,8 @@ BOT = "antipode-bot"  # writes every visible comment and opens the pull requests
 BOTS = (BOT, "github-actions[bot]", "github-actions")
 CLAIM_HOURS = 6
 FORK_WAIT_TRIES, FORK_WAIT_SECONDS = 12, 5
+READ_RETRY_WAITS = (2, 5, 10)  # seconds before each new try of a read that GitHub's servers failed
+SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
 # The plugin signs every comment it posts with this line. Commands without it come from a plugin
 # older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0).
 PLUGIN_MARK_RE = re.compile(r"\n?<!--\s*antipode-plugin\s+(\d+)\.(\d+)\.(\d+)\s*-->")
@@ -558,8 +560,27 @@ def build_stats(issues, now):
 
 # ---------------------------------------------------------------- GitHub side
 
+def is_read(args):
+    """True for a gh call that changes nothing. Anything unknown counts as a write."""
+    if args[0] == "api":  # any of these flags can turn the request into a POST, PATCH, PUT or DELETE
+        return not any(re.match(r"-[XfF]|--(method|field|raw-field|input)\b", arg) for arg in args[1:])
+    return tuple(args[:2]) in {("issue", "list"), ("issue", "view")}
+
+
+def run_gh(*args, input_text=None):
+    """One gh call. A read is tried again when GitHub answers 502, 503 or 504. A write never is:
+    GitHub may have done it before failing, and a second try could post a comment twice."""
+    waits = READ_RETRY_WAITS if is_read(args) else ()
+    for wait in (*waits, None):
+        result = subprocess.run(["gh", *args], input=input_text, capture_output=True, text=True)
+        if result.returncode == 0 or wait is None or not SERVER_ERROR_RE.search(result.stderr):
+            return result
+        print(f"gh {' '.join(args[:2])}: {result.stderr.strip()}; trying again in {wait} s", file=sys.stderr)
+        time.sleep(wait)
+
+
 def gh(*args, input_text=None, check=True):
-    result = subprocess.run(["gh", *args], input=input_text, capture_output=True, text=True)
+    result = run_gh(*args, input_text=input_text)
     if check and result.returncode != 0:
         raise RuntimeError(f"gh {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
@@ -880,9 +901,7 @@ def language_label(language):
 def is_org_member(owner, login):
     if owner.get("type") != "Organization":
         return False
-    result = subprocess.run(["gh", "api", f"orgs/{owner['login']}/public_members/{login}"],
-                            capture_output=True, text=True)
-    return result.returncode == 0
+    return run_gh("api", f"orgs/{owner['login']}/public_members/{login}").returncode == 0
 
 
 def fetch_package_json(target, sha, paths):

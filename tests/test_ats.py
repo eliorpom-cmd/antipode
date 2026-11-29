@@ -481,6 +481,69 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual([r["event"] for r in ats.records([old, new, fake])], ["claim", "release"])
 
 
+class ReadRetryTest(unittest.TestCase):
+    """29/11: one 504 from GitHub on `gh issue list` failed a whole Harvest run."""
+
+    LIST = ("issue", "list", "-R", "o/r", "--json", "number")
+
+    def run_with(self, errors, call):
+        """Run call() while gh fails with each of errors in turn, then succeeds."""
+        import contextlib
+        import io
+        from unittest import mock
+        answers = [mock.Mock(returncode=1, stdout="", stderr=e) for e in errors]
+        answers.append(mock.Mock(returncode=0, stdout="[]", stderr=""))
+        with mock.patch.object(ats.subprocess, "run", side_effect=answers) as run, \
+                mock.patch.object(ats.time, "sleep") as sleep, contextlib.redirect_stderr(io.StringIO()):
+            try:
+                result = call()
+            except RuntimeError as error:
+                result = error
+        return result, run.call_count, [c.args[0] for c in sleep.call_args_list]
+
+    def test_read_is_tried_again_on_server_errors(self):
+        errors = ["HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)",
+                  "gh: Bad Gateway (HTTP 502)", "gh: Service Unavailable (HTTP 503)"]
+        self.assertEqual(self.run_with(errors, lambda: ats.gh_json(*self.LIST)), ([], 4, [2, 5, 10]))
+
+    def test_gives_up_after_the_last_try(self):
+        result, tries, _ = self.run_with(["gh: (HTTP 504)"] * 5, lambda: ats.gh_json(*self.LIST))
+        self.assertIsInstance(result, RuntimeError)
+        self.assertIn("HTTP 504", str(result))
+        self.assertEqual(tries, 4)
+
+    def test_other_errors_fail_at_once(self):
+        for stderr in ("gh: Not Found (HTTP 404)", "gh: API rate limit exceeded (HTTP 403)"):
+            result, tries, sleeps = self.run_with([stderr], lambda: ats.gh_json("api", "repos/o/r"))
+            self.assertIsInstance(result, RuntimeError)
+            self.assertEqual((tries, sleeps), (1, []))
+
+    def test_optional_read_is_tried_again_too(self):
+        """check=False reads an error as "nothing there": a 504 must not look like that."""
+        self.assertEqual(self.run_with(["gh: (HTTP 504)"], lambda: ats.gh_json("api", "x", check=False))[:2], ([], 2))
+
+    def test_write_is_never_tried_again(self):
+        from unittest import mock
+        writes = [lambda: ats.gh("issue", "comment", "1", "-R", "o/r", "--body-file", "-", input_text="hi"),
+                  lambda: ats.gh("issue", "close", "1", "-R", "o/r"),
+                  lambda: ats.gh("label", "create", "x", "-R", "o/r", "--force", check=False),
+                  lambda: ats.bot_gh("api", "-X", "POST", "repos/o/r/pulls", "-f", "title=x")]
+        with mock.patch.dict(os.environ, {"ANTIPODE_BOT_TOKEN": "t"}):
+            for write in writes:
+                _, tries, sleeps = self.run_with(["gh: (HTTP 504)"], write)
+                self.assertEqual((tries, sleeps), (1, []))
+
+    def test_what_counts_as_a_read(self):
+        for args in (self.LIST, ("issue", "view", "1"), ("api", "repos/o/r"),
+                     ("api", "repos/o/r/issues/1/events", "--paginate", "--jq", ".[]"),
+                     ("api", "repos/o/r/contents/p", "-H", "Accept: application/vnd.github.raw")):
+            self.assertTrue(ats.is_read(args), args)
+        for args in (("issue", "edit", "1"), ("api", "x", "-XPOST"), ("api", "x", "--method=PUT"),
+                     ("api", "x", "-f", "a=b"), ("api", "x", "-F", "a=b"), ("api", "x", "--input", "-"),
+                     ("pr", "create")):
+            self.assertFalse(ats.is_read(args), args)
+
+
 class BotGhTest(unittest.TestCase):
     """Issue #13: `gh issue comment` prints a URL, not JSON; the comment must not crash the run."""
 
