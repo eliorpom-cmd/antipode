@@ -544,6 +544,75 @@ class BotGhTest(unittest.TestCase):
         bot.assert_not_called()
 
 
+class UnaskedWorkflowsTest(unittest.TestCase):
+    """29/11: the bot's token can publish workflow files (#15), so it checks that the request names them."""
+
+    def check(self, text, base=None, head=None, key="criteria"):
+        return ats.unasked_workflows({key: text}, base or {}, head or {"test.yml": "1"})
+
+    def test_named_files_pass(self):
+        self.assertEqual(self.check("- [ ] `.github/workflows/test.yml` runs `swift test`"), [])
+        self.assertEqual(self.check("Add test.yml to the CI"), [])
+        self.assertEqual(self.check("Add a workflow in .github/workflows/ for the tests"), [])
+        self.assertEqual(self.check("nothing about it", {"test.yml": "1"}, {"test.yml": "1"}), [])
+
+    def test_unnamed_files_are_listed(self):
+        self.assertEqual(self.check("Fix the parser"), ["test.yml"])
+        self.assertEqual(self.check("Add latest.yml"), ["test.yml"])
+        self.assertEqual(self.check("Add .github/workflows/lint.yml"), ["test.yml"])
+        self.assertEqual(self.check("Add test.yml", key="off_limits"), ["test.yml"])
+        self.assertEqual(self.check("- Scope: do not touch .github/workflows/"), ["test.yml"])
+        self.assertEqual(self.check("", {"a.yml": "1", "b.yml": "1"}, {"a.yml": "2"}), ["a.yml", "b.yml"])
+        self.assertEqual(ats.unasked_workflows({}, {}, {"test.yml": "1"}), ["test.yml"])
+
+    def test_reads_trees_and_an_error_is_not_an_empty_folder(self):
+        from unittest import mock
+        trees = {"c1": [{"path": ".github", "type": "tree", "sha": "g"}],
+                 "g": [{"path": "workflows", "type": "tree", "sha": "w"}],
+                 "w": [{"path": "ci.yml", "type": "blob", "sha": "x"}],
+                 "c2": [{"path": "README.md", "type": "blob", "sha": "r"}]}
+        with mock.patch.object(ats, "gh_json", side_effect=lambda *a, **k: {"tree": trees[a[1].split("/")[-1]]}):
+            self.assertEqual(ats.workflow_files("d/t", "c1"), {"ci.yml": "x"})
+            self.assertEqual(ats.workflow_files("d/t", "c2"), {})
+        with mock.patch.object(ats, "gh_json", side_effect=RuntimeError("502")):
+            self.assertRaises(RuntimeError, ats.workflow_files, "d/t", "c1")
+
+    def harvest(self, body, head_files):
+        from unittest import mock
+        listed = {"event": "approve", "listed": True, "repo": TARGET, "base": "main", "sha": "a" * 40}
+        issue = {"number": 6, "title": "t", "body": body, "labels": [{"name": "claimed"}],
+                 "assignees": [{"login": "bob"}], "author": {"login": "alice"},
+                 "comments": [bot(ats.record_comment("l", listed)),
+                              bot(ats.record_comment("c", {"event": "claim", "donor": "bob", "at": NOW - 60}))]}
+
+        def fake(*args, **kwargs):
+            if "/commits/" in args[1]:
+                return {"sha": "b" * 40, "commit": {"message": HarvestTest.DELIVERED}}
+            return {"parent": {"full_name": TARGET}} if args[1] == "repos/bob/app" else None
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "GITHUB_REPOSITORY_OWNER": "o"}), \
+                mock.patch.object(ats, "gh_json", side_effect=fake), \
+                mock.patch.object(ats, "repair_labels"), mock.patch.object(ats, "trusted_reviewers", return_value=set()), \
+                mock.patch.object(ats, "load_issue", return_value=issue), \
+                mock.patch.object(ats, "workflow_files", side_effect=lambda r, s: head_files if s[0] == "b" else {}), \
+                mock.patch.object(ats, "open_pull_request", return_value="https://github.com/alice/app/pull/1") as pr, \
+                mock.patch.object(ats, "command_context", return_value={
+                    "requester": "alice", "issue": 6, "pr_head": {"owner": ats.BOT, "ref": "claude/ats-6"}}), \
+                mock.patch.object(ats, "apply_plan") as applied:
+            ats.harvest_issue(issue, NOW)
+        return pr, applied.call_args.args[1]
+
+    def test_unasked_workflow_frees_the_request_without_a_pull_request(self):
+        pr, plan = self.harvest("### Goal\n\nFix it\n", {"x.yml": "1"})
+        pr.assert_not_called()
+        self.assertIn("x.yml", plan["reply"])
+        self.assertEqual((plan["add"], plan["remove"]), (["open"], ["claimed"]))
+
+    def test_named_workflow_is_delivered(self):
+        pr, plan = self.harvest("### Goal\n\nAdd .github/workflows/x.yml\n", {"x.yml": "1"})
+        pr.assert_called_once()
+        self.assertEqual(plan["add"], ["delivered"])
+
+
 class PluginVersionTest(unittest.TestCase):
     """28/11: the bot tells donors on old plugins (GitHub tools in the session before 0.4.0) to update."""
 

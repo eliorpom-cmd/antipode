@@ -79,7 +79,9 @@ Walk the plan step by step and list every point where an agent would have to cho
 - **Words on screen**: labels, messages, button text. Get the exact strings.
 - **Look**: where it goes, which existing component or style to reuse.
 - **Code**: library or none, where new code lives, naming, data format, migrations.
-- **Tests**: what to test, and how (existing framework, new tests or not).
+- **Tests**: what to test, and how (existing framework, new tests or not). If the work adds or changes
+  a GitHub Actions workflow, name each file in the plan (`.github/workflows/test.yml`): the bot opens
+  no pull request for workflow files the request doesn't name.
 - **Scope**: what must not change, what to leave for later.
 - **Conflicts**: what to do if a step turns out harder than planned.
 

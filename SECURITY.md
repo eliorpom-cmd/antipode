@@ -14,7 +14,7 @@ Please don't open a public issue for anything exploitable.
 |---|---|---|
 | Your computer | The plugin's skills and Python scripts (standard library only), with your `gh` login | Your GitHub account through `gh`, the plugin's cache folder, your Claude Code status line if you allow it |
 | A Claude Code cloud session | The donor's agent doing the work | Its clones of the donor's fork and this repository. It pushes one branch (`claude/ats-<n>`) with `git` and reads public pages. No GitHub tools, no connectors |
-| GitHub Actions in this repository | `scripts/ats.py` (no AI) | Issues and labels of this repository. Comments and pull requests go through the [`antipode-bot`](https://github.com/antipode-bot) account, which has no write access to any repository |
+| GitHub Actions in this repository | `scripts/ats.py` (no AI) | Issues and labels of this repository. Comments and pull requests go through the [`antipode-bot`](https://github.com/antipode-bot) account, which can write only to its own repositories (its forks) |
 
 Code from a target repository never runs on your computer. It runs only inside the donor's cloud session.
 
@@ -57,8 +57,12 @@ Code from a target repository never runs on your computer. It runs only inside t
   comments.
 - A delivery is accepted only for a pull request from the donor's fork and branch `claude/ats-<n>`.
   Self-reported token counts are capped.
-- The bot's token can comment and open pull requests, nothing more: the `antipode-bot` account is not a
-  collaborator of any repository. Labels and assignees are changed with the workflow's own token.
+- The `antipode-bot` account is not a collaborator of any repository: its token (scopes `repo` and
+  `workflow`) comments, opens pull requests, and writes only to the account's own repositories, mostly
+  forks. `workflow` lets it deliver a branch that adds a GitHub Actions file; GitHub grants `repo` with
+  it. Labels and assignees are changed with the workflow's own token.
+- The bot opens no pull request for a branch that changes a `.github/workflows` file the reviewed request
+  doesn't name.
 
 **Values from strangers reach a shell.**
 - Repository, branch, commit and model are validated against strict patterns before use. The skills run

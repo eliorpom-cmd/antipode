@@ -1167,6 +1167,34 @@ def open_pull_request(target, base, donor, issue, title, body, sha):
     return pr["html_url"]
 
 
+WORKFLOWS_DIR = ".github/workflows"
+WORKFLOWS_RE = re.compile(r"\.github/workflows(?!/[\w.-])/?")  # the folder itself, not one of its files
+FORBIDS_RE = re.compile(r"\b(do not|don['’]t|never|without|no changes?)\b", re.I)
+
+
+def workflow_files(repository, sha):
+    """{file name: blob} of .github/workflows at a commit. Walks trees, so a folder that isn't there
+    is an empty answer and a failed call raises: an API error never reads as "nothing changed"."""
+    tree = gh_json("api", f"repos/{repository}/git/trees/{sha}")["tree"]
+    for part in WORKFLOWS_DIR.split("/"):
+        entry = next((e for e in tree if e["path"] == part and e["type"] == "tree"), None)
+        if not entry:
+            return {}
+        tree = gh_json("api", f"repos/{repository}/git/trees/{entry['sha']}")["tree"]
+    return {e["path"]: e["sha"] for e in tree}
+
+
+def unasked_workflows(request, base_files, head_files):
+    """Workflow files a branch changes that the request doesn't name. The bot's token can publish
+    workflows (#15 asked for one), so nothing else stops a donor's agent from slipping one in."""
+    changed = sorted(n for n in base_files.keys() | head_files.keys() if base_files.get(n) != head_files.get(n))
+    text = "\n".join(line for key in ("goal", "criteria", "plan", "decisions")
+                     for line in (request.get(key) or "").splitlines() if not FORBIDS_RE.search(line))
+    if WORKFLOWS_RE.search(text):
+        return []
+    return [n for n in changed if not re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-])", text)]
+
+
 def harvest_issue(issue, now):
     repair_labels(issue)
     recs = records(issue["comments"])
@@ -1197,6 +1225,16 @@ def harvest_issue(issue, now):
         return  # the lock ran out: only a delivery is still accepted, as /delivered allows
     full = load_issue(number)
     pr_url = None
+    if status["status"] == "delivered":
+        # Any edit sends the request back to review, so the body is the reviewed one; check anyway.
+        same = frozen.get("body_hash") in (None, body_hash(full["body"]))
+        unasked = unasked_workflows(parse(full["body"]) if same else {},
+                                    workflow_files(fork, frozen["sha"]), workflow_files(fork, head["sha"]))
+        if unasked:
+            if "claimed" not in labels:
+                return
+            status.update(status="release", note="the branch changes workflow files the request doesn’t name ("
+                          + safe(", ".join(unasked), 100) + "), so no pull request was opened")
     if status["status"] == "delivered":
         issue_url = f"https://github.com/{repo()}/issues/{number}"
         pr_url = open_pull_request(target, base, donor, number, status["title"],

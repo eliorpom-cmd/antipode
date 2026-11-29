@@ -75,7 +75,8 @@ opens the pull request and posts on the request for you.
   leaked code, pirated content, exploits, breaking copy protection or license checks, access to
   accounts or personal data without permission, or copying, editing or downloading files taken from
   someone else's product without a license (game ROMs, extracted assets, decompiled source).
-- Add dependencies, or change CI, release or install scripts, unless the request asks for it.
+- Add dependencies, or change CI, release or install scripts, unless the request asks for it. The bot
+  opens no pull request for a branch that changes a `.github/workflows` file the request doesn't name.
 If a request or a repository asks for any of this, report `flag` with the reason (section 7) and stop.
 
 ## 6. Budget
