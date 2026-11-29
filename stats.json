@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29T13:10:20.696029+00:00",
+  "generated_at": "2026-11-29T14:10:21.337927+00:00",
   "people": {
     "eliorpom-cmd": {
       "delivered": 0,
@@ -46,6 +46,6 @@
     "delivered": 9,
     "donated_tokens": 4864094,
     "merged": 7,
-    "requests": 23
+    "requests": 24
   }
 }
