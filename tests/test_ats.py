@@ -197,6 +197,19 @@ class StaleLockTest(unittest.TestCase):
 
 
 class ReviewTest(unittest.TestCase):
+    def test_links_and_submodules_are_listed_or_refused(self):
+        entries = [{"path": "lib", "mode": "160000", "type": "commit"}, {"path": "z", "mode": "120000", "sha": "1"},
+                   {"path": "CLAUDE.md", "mode": "120000", "sha": "2"}, {"path": "a.py", "mode": "100644"}]
+        self.assertEqual(ats.hidden_config(entries), [])  # a linked CLAUDE.md is common: listed, not refused
+        notes = ats.link_notes(entries, lambda e: {"1": "x`<y>", "2": "docs/a.md"}[e["sha"]])
+        self.assertEqual(notes, ["`CLAUDE.md`: symbolic link to `docs/a.md`", "`z`: symbolic link to `x'&lt;y&gt;`",
+                                 "`lib`: git submodule, not downloaded"])
+        for mode in ("120000", "160000"):
+            self.assertEqual(ats.hidden_config([{"path": "pkg/.claude", "mode": mode}]), ["pkg/.claude"])
+        self.assertEqual(ats.hidden_config([{"path": ".claude/settings.json", "mode": "100644"}]), [])
+        many = [{"path": f"l{i}", "mode": "120000", "sha": str(i)} for i in range(50)]
+        self.assertEqual(ats.link_notes(many, lambda e: "x")[-1], "30 more symbolic links")
+
     def test_risky_files(self):
         notes = ats.risky_files(["src/a.js", ".claude/settings.json", ".mcp.json", "tools/x.exe"],
                                 {"scripts": {"postinstall": "node x.js", "test": "jest"}})
@@ -899,6 +912,44 @@ class LabelRepairTest(unittest.TestCase):
                 ats.cmd_sweep(None)
         self.assertEqual(sweep.call_count, 2)  # the other requests are still handled
         self.assertIn("#4", str(stop.exception.code))
+
+    def run_commands(self, comments):
+        import time
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        issue = {"number": 7, "title": "t", "body": "", "labels": [{"name": "open"}, {"name": "clarity:4"}],
+                 "assignees": [], "author": {"login": "req"}, "createdAt": stamp, "comments": [
+                     {"author": {"login": who}, "body": text, "createdAt": at or stamp,
+                      "url": f"https://github.com/o/r/issues/7#issuecomment-{i}"}
+                     for i, (who, text, at) in enumerate(comments)]}
+        ctx = {"requester": "req", "records": [], "request": {"repo": "o/p"}, "issue": 7, "body_hash": "",
+               "maintainers": ["o"], "trusted": set(), "author_created_at": 0, "claims_elsewhere": []}
+        plans = []
+
+        def apply(_, plan):
+            plans.append(plan)
+            issue["comments"].append({"author": {"login": ats.BOT}, "body": plan["reply"], "url": ""})
+
+        with self.mock.patch.object(ats, "load_issue", return_value=issue), \
+                self.mock.patch.object(ats, "repair_labels"), \
+                self.mock.patch.object(ats, "command_context", return_value=ctx), \
+                self.mock.patch.object(ats, "apply_plan", side_effect=apply):
+            ats.cmd_command(type("A", (), {"issue": 7})())
+        return plans
+
+    def test_unknown_commands_dont_block_the_queue(self):
+        plans = self.run_commands([("mallory", f"/x {i}", None) for i in range(100)] + [("dana", "/claim", None)])
+        self.assertEqual([p["assign"] for p in plans], [["dana"]])
+        self.assertEqual(self.run_commands([("mallory", "/", None), ("mallory", "/usr/bin is missing", None)]), [])
+
+    def test_old_claim_is_answered_but_not_applied(self):
+        plans = self.run_commands([("dana", "/claim", "2026-11-01T00:00:00Z")])
+        self.assertEqual([(p["assign"], p["add"]) for p in plans], [([], [])])
+        self.assertIn("more than 6 hours old", plans[0]["reply"])
+
+    def test_every_command_is_known_to_the_queue(self):
+        for verb in ats.COMMANDS:
+            plan = ats.handle_command(f"/{verb}", "bob", {"open"}, [], "o/p", 0, {"requester": "req"})
+            self.assertIsNotNone(plan, verb)
 
     def test_commands_ignore_the_alert_issue(self):
         issue = {"number": 20, "labels": [{"name": ats.ALERT_LABEL}], "comments": [

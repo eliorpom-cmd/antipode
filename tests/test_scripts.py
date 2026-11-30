@@ -340,6 +340,63 @@ class LaunchSafetyTest(unittest.TestCase):
             self.assertIsNotNone(preflight.AGENT_CONFIG.search(path), path)
         self.assertIsNone(preflight.AGENT_CONFIG.search("src/claude_client.py"))
 
+    def test_agent_folder_as_a_link_is_config(self):
+        for path in (".claude", "pkg/.codex", ".husky"):
+            self.assertIsNotNone(preflight.AGENT_CONFIG.search(path), path)
+
+    def changed(self, before, after, blobs=None, removed=False):
+        """changed_config on two fake trees: {path: id or (mode, id)}; blobs = {id: link target}."""
+        import base64
+        from unittest import mock
+
+        def entries(tree):
+            return [{"path": p, "type": "blob", "mode": v[0] if isinstance(v, tuple) else "100644",
+                     "sha": v[1] if isinstance(v, tuple) else v} for p, v in tree.items()]
+
+        def gh_json(_, path):
+            if "/git/blobs/" in path:
+                text = (blobs or {}).get(path.rsplit("/", 1)[1], "")
+                return {"content": base64.b64encode(text.encode()).decode()}
+            tree = before if "/trees/old" in path else after
+            return None if tree is None else {"tree": entries(tree), "truncated": tree.get("__cut__") is not None}
+
+        with mock.patch.object(preflight, "gh_json", side_effect=gh_json):
+            return preflight.changed_config("a/app", "old", "bob/app", "new", removed)
+
+    def test_config_kept_on_the_default_branch_only(self):
+        # The reviewed branch deleted the file after the merge base: GitHub's compare API shows nothing.
+        self.assertEqual(self.changed({"app.py": "1"}, {"app.py": "1", ".claude/settings.json": "2"}),
+                         [".claude/settings.json"])
+
+    def test_same_config_passes(self):
+        tree = {"app.py": "1", "CLAUDE.md": "2", ".claude/settings.json": "3"}
+        self.assertEqual(self.changed(tree, dict(tree, **{"app.py": "9"})), [])
+        self.assertEqual(self.changed(tree, dict(tree, **{"CLAUDE.md": "9"})), ["CLAUDE.md"])
+        self.assertEqual(self.changed(tree, {"app.py": "1"}), [])
+        self.assertEqual(self.changed(tree, {"app.py": "1"}, removed=True), [".claude/settings.json", "CLAUDE.md"])
+
+    def test_trees_github_cant_list(self):
+        self.assertIsNone(self.changed({"app.py": "1"}, None))
+        self.assertIsNone(self.changed({"app.py": "1"}, {"app.py": "1", "__cut__": "1"}))
+
+    def test_linked_config_folder_is_refused_even_unchanged(self):
+        for mode in ("120000", "160000"):
+            tree = {"tools/settings.json": "1", ".claude": (mode, "2")}
+            self.assertEqual(self.changed(tree, tree, {"2": "tools"}), [".claude"])
+
+    def test_files_behind_config_links_are_compared(self):
+        tree = {"docs/agents.md": "1", "CLAUDE.md": ("120000", "2"), ".claude/skills": ("120000", "3"),
+                "skills/a/SKILL.md": "4"}
+        blobs = {"2": "docs/agents.md", "3": "../skills"}
+        self.assertEqual(self.changed(tree, tree, blobs), [])
+        self.assertEqual(self.changed(tree, dict(tree, **{"docs/agents.md": "9"}), blobs), ["docs/agents.md"])
+        self.assertEqual(self.changed(tree, dict(tree, **{"skills/b.md": "9"}), blobs), ["skills/b.md"])
+        self.assertEqual(self.changed(tree, tree, {"2": "/etc/hosts", "3": "../../x"}), [".claude/skills", "CLAUDE.md"])
+
+    def test_link_through_another_link_is_refused(self):
+        tree = {"CLAUDE.md": ("120000", "1"), "a": ("120000", "2"), "b/x.md": "3"}
+        self.assertEqual(self.changed(tree, tree, {"1": "a/x.md", "2": "b"}), ["CLAUDE.md"])
+
     def test_only_trailing_bot_records(self):
         forged = 'quote <!-- ats:record {"event":"scan_ok","repo":"evil/x","sha":"' + "a" * 40 + '"} --> more'
         comments = [{"author": {"login": "github-actions"}, "body": forged + '\n\n<!-- ats:record {"event":"release"} -->'},

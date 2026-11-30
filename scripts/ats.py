@@ -30,6 +30,8 @@ BOT = "antipode-bot"  # writes every visible comment and opens the pull requests
 # Records are trusted only from these accounts; github-actions wrote them before the bot existed.
 BOTS = (BOT, "github-actions[bot]", "github-actions")
 CLAIM_HOURS = 6
+# The only comments the bot answers. Anything else must not take a place in the catch-up queue.
+COMMANDS = ("claim", "release", "delivered", "relay", "approve", "unflag", "review", "question", "flag")
 FORK_WAIT_TRIES, FORK_WAIT_SECONDS = 12, 5
 READ_RETRY_WAITS = (2, 5, 10)  # seconds before each new try of a read that GitHub's servers failed
 SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
@@ -70,6 +72,11 @@ RISKY_PATHS = [
     (re.compile(r"(^|/)conftest\.py$"), "pytest startup code"),
     (re.compile(r"\.(exe|dll|so|dylib|bin|jar)$"), "binary"),
 ]
+# Agent and hook folders. As a symbolic link or a submodule they hide their content from the scan and
+# from the reviewers' download, while tools still read them: such a request is refused.
+CONFIG_DIR_RE = re.compile(r"(^|/)\.(claude|codex|cursor|gemini|windsurf|husky|githooks|devcontainer|vscode)$")
+LINK_MODE, SUBMODULE_MODE = "120000", "160000"  # git tree entry modes
+MAX_LINK_TARGETS = 20  # one API call each
 LIFECYCLE_SCRIPTS = ("preinstall", "install", "postinstall", "prepare", "prepublish")
 
 
@@ -455,6 +462,36 @@ def risky_files(paths, package_json=None):
     return notes
 
 
+def hidden_config(entries):
+    """Agent config folders of a git tree that are a symbolic link or a submodule."""
+    return [e["path"] for e in entries
+            if e.get("mode") in (LINK_MODE, SUBMODULE_MODE) and CONFIG_DIR_RE.search(e.get("path", ""))]
+
+
+def link_notes(entries, read_target):
+    """Symbolic links and submodules, with where they lead: the reviewers' download has neither."""
+    links = [e for e in entries if e.get("mode") == LINK_MODE]
+    # Links to agent files first: they must keep their place when the list is cut.
+    links.sort(key=lambda e: not any(pattern.search(e["path"]) for pattern, _ in RISKY_PATHS))
+    notes = []
+    for entry in links[:MAX_LINK_TARGETS]:
+        target = safe(read_target(entry), 120).replace("`", "'").replace("\n", " ") or "unknown"
+        notes.append(f"`{safe(entry['path'], 120)}`: symbolic link to `{target}`")
+    if len(links) > MAX_LINK_TARGETS:
+        notes.append(f"{len(links) - MAX_LINK_TARGETS} more symbolic links")
+    return notes + [f"`{safe(e['path'], 120)}`: git submodule, not downloaded"
+                    for e in entries if e.get("mode") == SUBMODULE_MODE]
+
+
+def fetch_link_target(target, entry):
+    import base64
+    blob = gh_json("api", f"repos/{target}/git/blobs/{entry['sha']}", check=False) or {}
+    try:
+        return base64.b64decode(blob.get("content") or "").decode(errors="replace")
+    except ValueError:
+        return ""
+
+
 def with_label_changes(reply, add, remove):
     """Write the plan's label changes into the record that ends the reply (no record: unchanged)."""
     match = RECORD_RE.search(reply or "")
@@ -723,11 +760,21 @@ def plugin_version(body):
     return tuple(int(g) for g in match.groups()) if match else None
 
 
+def command_verb(body):
+    """"/Claim ..." → "claim". "" for a comment that isn't a slash comment."""
+    text = PLUGIN_MARK_RE.sub("", body or "").strip()
+    return text.split()[0][1:].lower() if text.startswith("/") else ""
+
+
+def stale_claim(comment, now):
+    """A `/claim` answered long after it was posted would give work to a donor who has left."""
+    posted = iso_time(comment.get("createdAt"))
+    return command_verb(comment.get("body")) == "claim" and posted is not None and now - posted > CLAIM_HOURS * 3600
+
+
 def outdated_plugin(body, author):
     """True for a donor command from a plugin older than MIN_PLUGIN. The owner types by hand."""
-    text = PLUGIN_MARK_RE.sub("", body or "").strip()
-    verb = text.split()[0][1:].lower() if text.startswith("/") else ""
-    if verb not in PLUGIN_COMMANDS:
+    if command_verb(body) not in PLUGIN_COMMANDS:
         return False
     if author.lower() == os.environ.get("GITHUB_REPOSITORY_OWNER", "").lower():
         return False
@@ -807,7 +854,7 @@ def cmd_command(args):
         issue = load_issue(args.issue)
         answered = {r.get("cid") for r in records(issue["comments"]) if r.get("cid")}
         pending = [c for c in issue["comments"]
-                   if not is_bot(c) and (c.get("body") or "").lstrip().startswith("/")
+                   if not is_bot(c) and command_verb(c.get("body")) in COMMANDS
                    and comment_id(c) not in answered and comment_id(c) not in done]
         if not pending:
             return
@@ -818,7 +865,10 @@ def cmd_command(args):
         assignees = {a["login"] for a in issue["assignees"]}
         outdated = outdated_plugin(body, author)
         body = PLUGIN_MARK_RE.sub("", body).strip()  # the signature is not part of a reason
-        if outdated and ENFORCE_PLUGIN:
+        if stale_claim(comment, time.time()):
+            plan = empty_plan(reply=f"@{author} this `/claim` is more than {CLAIM_HOURS} hours old, so it was not "
+                                    "applied. Post it again if you still want the request.")
+        elif outdated and ENFORCE_PLUGIN:
             plan = {"add": [], "remove": [], "assign": [], "unassign": [], "close": False,
                     "reply": update_notice(author)}
         else:
@@ -876,6 +926,10 @@ def cmd_scan(args):
                 paths = [item["path"] for item in tree.get("tree", []) if item.get("type") == "blob"]
                 if tree.get("truncated") or "tree" not in tree:
                     report["risky"].append("repository too large to list every file: read it with extra care")
+                found += [f"`{safe(path, 120)}` is a symbolic link or a submodule: use a real folder, so reviewers "
+                          "can read what agents will load" for path in hidden_config(tree.get("tree", []))[:5]]
+                report["risky"] += link_notes(tree.get("tree", []),
+                                              lambda entry: fetch_link_target(request["repo"], entry))
                 report["risky"] += risky_files(paths, fetch_package_json(request["repo"], report["sha"], paths))
     mine = gh_json("issue", "list", "-R", repo(), "--author", author, "--state", "open",
                    "--json", "number,labels", "--limit", "100")

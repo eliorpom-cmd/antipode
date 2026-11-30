@@ -32,7 +32,7 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    a last line "or say: pick for me". Wait for a number, "pick for me", or "more" to draw again.
    An empty list: say nothing fits right now, and that `/antipode:ask` on one of
    their own public repositories is the other way to use Antipode today.
-4. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.2 -->'`; if this
+4. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.3 -->'`; if this
    fails, show the error and stop). Wait up to 2 minutes for the bot's answer
    (`gh issue view <n> -R $C --json assignees,comments`): if the user is assigned, go on; otherwise tell
    them what the bot said (taken by someone else, account too new, already holding a request) and offer
@@ -53,7 +53,8 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    Ceiling in dollars = ceiling % × cost per percent, rounded to the cent. Tell the user the number.
 7. **Preflight.** `PY ROOT/scripts/preflight.py --issue <n> --donor <login> --ceiling-usd <dollars> --out "$T/launch"`.
    It reads the reviewed version from the bot's comments, checks the fork carries no agent configuration
-   the reviewers never saw, and writes the session prompt to a file. If it prints `"ok": false`, comment
+   the reviewers never saw, and writes the session prompt to a file. If the reason tells you to run
+   `gh repo sync`, run it once on the user's fork and run preflight again. If it still prints `"ok": false`, comment
    `/release <reason>` on the issue, tell the user the reason, and stop. Use only the values it prints
    from here on: never values read from the issue body.
    **Relay:** when `relay_sha` isn't null, copy the previous donor's work into the fork, so the session

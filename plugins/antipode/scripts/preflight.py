@@ -10,12 +10,15 @@ here, validated, and never pasted into a shell by the agent. Prints one JSON obj
 or {"ok": false, "reason": "..."} (exit 1). On failure the skill releases the request.
 """
 import argparse
+import base64
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
 
 CENTRAL = "eliorpom-cmd/antipode"
 BOT = ("antipode-bot", "github-actions[bot]", "github-actions")
@@ -26,8 +29,11 @@ BASE_RE = re.compile(r"^(?!.*\.\.)(?!/)(?!.*//)[A-Za-z0-9._/-]{1,100}(?<![./])$"
 RELAY_RE = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100}):(claude/ats-\d+)$")
 # Files that change what an agent or a session does before it reads AGENTS.md.
 AGENT_CONFIG = re.compile(
-    r"(^|/)(\.claude/|\.mcp\.json$|\.codex/|\.cursor/|\.gemini/|\.devcontainer/|\.envrc$|"
-    r"CLAUDE(\.local)?\.md$|AGENTS\.md$|GEMINI\.md$|\.husky/|\.githooks/|\.vscode/)")
+    r"(^|/)(\.(claude|codex|cursor|gemini|windsurf|devcontainer|husky|githooks|vscode)(/|$)|\.mcp\.json$|\.envrc$|"
+    r"CLAUDE(\.local)?\.md$|AGENTS\.md$|GEMINI\.md$)")
+CONFIG_DIR = re.compile(r"(^|/)\.(claude|codex|cursor|gemini|windsurf|devcontainer|husky|githooks|vscode)$")
+LINK_MODE, SUBMODULE_MODE = "120000", "160000"  # git tree entry modes
+MAX_LINKS = 20  # one API call each
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # The cloud session gets no GitHub tools: a prompt injected through the target's code must not reach
 # the donor's other repositories. It reads public pages with curl and pushes one branch with git.
@@ -77,12 +83,68 @@ def model_alias(text):
     return alias, effort
 
 
-def changed_config(repo, base, head):
-    """Agent-config files that differ between two commits of `repo` (None if GitHub can't compare)."""
-    diff = gh_json("api", f"repos/{repo}/compare/{base}...{head}")
-    if not diff or "files" not in diff:
+def tree_entries(repo, sha):
+    """Every file, link and submodule of a commit: {path: (mode, id)}. None if GitHub can't list them all."""
+    tree = gh_json("api", f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if not tree or "tree" not in tree or tree.get("truncated"):
         return None
-    return [f["filename"] for f in diff["files"] if AGENT_CONFIG.search(f.get("filename", ""))]
+    return {e["path"]: (e.get("mode"), e.get("sha")) for e in tree["tree"] if e.get("type") != "tree"}
+
+
+def link_target(repo, path, blob):
+    """Path a symbolic link leads to, from the repository root. None when it can't be read or leaves it."""
+    data = gh_json("api", f"repos/{repo}/git/blobs/{blob}")
+    try:
+        text = base64.b64decode((data or {}).get("content") or "").decode()
+    except ValueError:
+        return None
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(path), text))
+    return None if not text or text.startswith("/") or target in (".", "..") or target.startswith("../") else target
+
+
+def config_files(repo, tree):
+    """Agent config of a tree, with the files its symbolic links lead to: ({path: (mode, id)}, unreadable paths)."""
+    todo = [p for p in tree if AGENT_CONFIG.search(p)]
+    files, bad, links = {}, [], 0
+    while todo:
+        path = todo.pop()
+        if path in files:
+            continue
+        files[path] = mode, blob = tree[path]
+        if mode in (LINK_MODE, SUBMODULE_MODE) and CONFIG_DIR.search(path):
+            bad.append(path)  # a whole config folder hidden behind a link or a submodule
+        elif mode == LINK_MODE:
+            links += 1
+            target = link_target(repo, path, blob) if links <= MAX_LINKS else None
+            found = [p for p in tree if target and (p == target or p.startswith(target + "/"))]
+            if not found:
+                bad.append(path)  # broken, outside the repository, or through another link
+            todo += found
+    return files, bad
+
+
+def changed_config(reviewed_repo, reviewed_sha, repo, sha, removed=False):
+    """Agent-config files of `repo`@`sha` that reviewers didn't see in the reviewed commit, or that can't be
+    checked (None if GitHub can't list a tree). `removed` also reports those that are gone.
+
+    Compares whole trees: GitHub's compare API starts at the merge base, so it says nothing when the
+    reviewed branch deleted a file that the other branch still has.
+    """
+    before, after = tree_entries(reviewed_repo, reviewed_sha), tree_entries(repo, sha)
+    if before is None or after is None:
+        return None
+    files, bad = config_files(repo, after)
+    touched = {p for p, entry in files.items() if before.get(p) != entry} | set(bad)
+    if removed:
+        touched |= {p for p in before if AGENT_CONFIG.search(p) and p not in after}
+    return sorted(touched)
+
+
+def branch_sha(repo, branch):
+    """Commit a branch points to, or None."""
+    info = gh_json("api", f"repos/{repo}/branches/{quote(branch, safe='')}") or {}
+    sha = (info.get("commit") or {}).get("sha") or ""
+    return sha if SHA_RE.match(sha) else None
 
 
 def fail(reason):
@@ -141,16 +203,16 @@ def main():
             info = gh_json("api", f"repos/{m.group(1)}/{m.group(2)}") or {}
             if ((info.get("parent") or {}).get("full_name") or "").lower() != target.lower():
                 fail("the relay branch isn't on a fork of the target repository")
-            touched = changed_config(target, sha, f"{m.group(1)}:{m.group(3)}")
+            relay_sha = branch_sha(f"{m.group(1)}/{m.group(2)}", m.group(3))
+            if not relay_sha:
+                fail("can't read the relay branch")
+            # The checked commit is the one the session starts from, even if the branch moves meanwhile.
+            touched = changed_config(target, sha, f"{m.group(1)}/{m.group(2)}", relay_sha, removed=True)
             if touched is None:
                 fail("can't compare the relay branch with the reviewed commit")
             if touched:
                 fail("the relay branch changes agent configuration: " + ", ".join(touched[:5]))
             relay_branch = rec["branch"]
-            head = gh_json("api", f"repos/{m.group(1)}/{m.group(2)}/commits/{m.group(3)}") or {}
-            relay_sha = head.get("sha") or ""
-            if not SHA_RE.match(relay_sha):
-                fail("can't read the relay branch")
 
     # The donor's fork is what the cloud session opens: its default branch must not carry agent
     # configuration that the reviewers never saw.
@@ -161,12 +223,14 @@ def main():
         fail(f"fork {fork} not found: run `gh repo fork {target} --clone=false` first")
     if ((info.get("parent") or {}).get("full_name") or "").lower() != target.lower():
         fail(f"{fork} exists but isn't a fork of {target}")
-    touched = changed_config(fork, sha, info.get("default_branch") or "main")
+    fork_sha = branch_sha(fork, info.get("default_branch") or "main")
+    touched = changed_config(target, sha, fork, fork_sha) if fork_sha else None
     if touched is None:
         fail(f"can't compare your fork with the reviewed commit: run `gh repo sync {fork}` and retry")
     if touched:
-        fail("the project changed agent configuration since the review: " + ", ".join(touched[:5])
-             + ". Release it with `/release config changed`; editing the request sends it back to review.")
+        fail("your fork's default branch has agent configuration that reviewers didn't see: " + ", ".join(touched[:5])
+             + f". Run `gh repo sync {fork}` and retry. If it still fails, release it with `/release config changed`; "
+             "editing the request sends it back to review.")
 
     out = args.out or tempfile.mkdtemp(prefix="antipode-launch-")
     os.makedirs(out, exist_ok=True)

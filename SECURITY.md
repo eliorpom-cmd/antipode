@@ -22,7 +22,8 @@ Code from a target repository never runs on your computer. It runs only inside t
 
 **A malicious request or repository tries to take over the donor's agent (prompt injection).**
 - Automatic checks list files that run on install, build or by agents (`package.json` scripts, hooks,
-  `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, binaries).
+  `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, binaries), symbolic links with where they lead, and
+  submodules. A request whose agent folder is a link or a submodule is refused.
 - Two donors' agents read the request and the code before it's listed, one of them a trusted reviewer
   (the maintainer, or a donor with a merged pull request). One security flag hides it.
 - Reviews download the code as an archive and read it with a subagent that has no terminal. Links,
@@ -38,8 +39,10 @@ Code from a target repository never runs on your computer. It runs only inside t
 
 **The owner changes the repository after review.**
 - The reviewed commit is frozen. The agent checks out that exact commit and stops if it can't.
-- Before a session starts, `preflight.py` compares the donor's fork with the reviewed commit and refuses
-  if agent configuration changed (`.claude/`, `CLAUDE.md`, `AGENTS.md`, hooks, `.mcp.json`).
+- Before a session starts, `preflight.py` compares the full file list of the donor's fork (default branch)
+  with the reviewed commit and refuses if agent configuration differs (`.claude/`, `CLAUDE.md`,
+  `AGENTS.md`, hooks, `.mcp.json`, and the files their symbolic links lead to), or if GitHub can't list
+  every file.
 - Any edit to the request, even with a new title, sends it back to the checks and review.
 
 **The donor's other data leaks through connectors.**
@@ -53,8 +56,8 @@ Code from a target repository never runs on your computer. It runs only inside t
   their own request, and a donor holds one request at a time.
 - The bot's state lives in hidden records that count only when written by the bot and placed at the end
   of its own comment. Text from users that the bot repeats is escaped, so it can't create a record.
-- Every slash command is answered, even when GitHub drops queued runs: each run catches up on unanswered
-  comments.
+- Every known slash command is answered, even when GitHub drops queued runs: each run catches up on
+  unanswered commands. Other slash comments are ignored, and a `/claim` answered too late is not applied.
 - A delivery is accepted only for a pull request from the donor's fork and branch `claude/ats-<n>`.
   Self-reported token counts are capped.
 - The `antipode-bot` account is not a collaborator of any repository: its token (scopes `repo` and
