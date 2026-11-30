@@ -737,6 +737,72 @@ class PluginVersionTest(unittest.TestCase):
         self.assertLessEqual(ats.MIN_PLUGIN, tuple(int(x) for x in version.split(".")))
 
 
+class OutdatedRequestTest(unittest.TestCase):
+    """30/11: requests from plugins older than 0.5.1 are held; donors' commands still run."""
+
+    ROOT = os.path.join(os.path.dirname(__file__), "..", "plugins", "antipode")
+    OLD = "The repository is public and the request follows"
+    NEW = "The repository is public, and the request is legal and follows"
+
+    def body(self):
+        with open(os.path.join(self.ROOT, "references", "request-format.md")) as f:
+            text = f.read()
+        return text[text.index("### Repository"):text.index("\n```\n", text.index("### Rules"))]
+
+    def scan(self, body):
+        import tempfile
+        from argparse import Namespace
+        from unittest import mock
+        parse = ats.parse
+        issue = {"body": body, "author": {"login": "bob"}, "labels": [{"name": "review"}], "comments": []}
+
+        def gh_json(*args, **kwargs):
+            if args[0] == "issue":
+                return []
+            if "/branches/" in args[1]:
+                return {"commit": {"sha": "a" * 40}}
+            if "/git/trees/" in args[1]:
+                return {"tree": []}
+            return {"owner": {"login": "bob", "type": "User"}, "private": False, "language": None}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/antipode"}), \
+                mock.patch.object(ats, "load_issue", return_value=issue), \
+                mock.patch.object(ats, "gh_json", side_effect=gh_json), \
+                mock.patch.object(ats, "account_created_at", return_value=0), \
+                mock.patch.object(ats, "parse", side_effect=lambda b: dict(parse(b), repo="bob/app", model="latest Opus")), \
+                mock.patch.object(ats, "apply_plan") as apply, mock.patch("builtins.print"):
+            ats.cmd_scan(Namespace(issue=1, out=os.path.join(tmp, "report.json")))
+        return apply.call_args[0][1]
+
+    def test_current_format_is_accepted(self):
+        self.assertIn(self.NEW, self.body())
+        plan = self.scan(self.body())
+        self.assertIn("review", plan["add"])
+        self.assertNotIn("rejected", plan["add"])
+
+    def test_old_format_is_held_until_the_plugin_is_updated(self):
+        plan = self.scan(self.body().replace(self.NEW, self.OLD))
+        self.assertIn("rejected", plan["add"])
+        self.assertFalse(plan["close"])  # an edit from an updated plugin lists it
+        self.assertIn("claude plugin update", plan["reply"])
+        self.assertNotIn(self.NEW, plan["reply"])  # an old plugin's agent would paste it in
+
+    def test_word_legal_elsewhere_does_not_count(self):
+        self.assertTrue(ats.outdated_request({"terms": f"- [X] {self.OLD} the policies", "goal": "the request is legal"}))
+
+    def test_missing_rules_are_reported_once(self):
+        self.assertFalse(ats.outdated_request({"terms": None}))
+
+    def test_web_form_writes_the_current_rule(self):
+        path = os.path.join(os.path.dirname(__file__), "..", ".github", "ISSUE_TEMPLATE", "request.yml")
+        with open(path) as f:
+            self.assertRegex(f.read(), ats.REQUEST_RULE_RE)
+
+    def test_donors_are_not_blocked(self):
+        self.assertFalse(ats.ENFORCE_PLUGIN)
+
+
 class LabelRepairTest(unittest.TestCase):
     """Outage of 27/11 (#13): the bot commented, then crashed before the labels. #9 stayed in review
     although its record said it was listed. The next pass must put the labels back."""

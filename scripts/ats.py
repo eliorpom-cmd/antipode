@@ -37,10 +37,12 @@ SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
 # older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0).
 PLUGIN_MARK_RE = re.compile(r"\n?<!--\s*antipode-plugin\s+(\d+)\.(\d+)\.(\d+)\s*-->")
 MIN_PLUGIN = (0, 5, 0)
-# False: outdated plugins get a notice and their command still runs. True: the command is refused.
+# Donors. False: outdated plugins get a notice and their command still runs. True: it is refused.
 ENFORCE_PLUGIN = False
 PLUGIN_COMMANDS = ("claim", "review", "release")
-UPDATE_BY = "29 November 2026, 18:00 UTC"
+# Requesters. Requests carry no signature, but plugins 0.5.1 and later (and the web form) write the
+# legality rule. Without it, the request comes from an older plugin and is held until it is updated.
+REQUEST_RULE_RE = re.compile(r"\brequest is legal\b", re.IGNORECASE)
 PLUGIN_NOTICE_SINCE = "2026-11-28T17:00:00Z"  # when outdated plugins started getting the notice
 SECURITY_URL = "https://github.com/eliorpom-cmd/antipode/blob/main/SECURITY.md#fixed-in-040"
 UPDATE_STEPS = ("`claude plugin marketplace update antipode`, then `claude plugin update antipode@antipode`, "
@@ -733,17 +735,31 @@ def outdated_plugin(body, author):
     return version is None or version < MIN_PLUGIN
 
 
+def outdated_request(request):
+    """True when the Rules were accepted in the wording of a plugin older than 0.5.1."""
+    terms = request.get("terms") or ""
+    return bool(terms) and not REQUEST_RULE_RE.search(terms)
+
+
+def outdated_request_problem():
+    # The current wording is left out on purpose: an old plugin's agent would just paste it in.
+    return ("this request was written with an outdated Antipode plugin, which skips checks made since (legal "
+            f"work, what a Linux cloud session can build). To update: {UPDATE_STEPS}. Then run "
+            "`/antipode:ask` and ask it to check this request again, with the Rules section copied from its "
+            f"current request format ({FORMAT_URL})")
+
+
 def update_notice(author):
     """What an outdated plugin's user reads. The old plugin shows the bot's answer to them."""
     if ENFORCE_PLUGIN:
         return (f"@{author} your Antipode plugin is out of date, so this command was not run. It fixes a "
                 f"security problem, described here: {SECURITY_URL}. To update: {UPDATE_STEPS}. Then try "
                 "again.")
-    return (f"**@{author} your Antipode plugin is out of date. Please update it before {UPDATE_BY}.** "
+    return (f"**@{author} your Antipode plugin is out of date. Please update it now.** "
             "This isn't cosmetic: older versions start donor sessions with your GitHub tools, so a prompt "
             "hidden in a stranger's repository could reach your other repositories. The fix and what "
-            f"it changes: {SECURITY_URL}. To update: {UPDATE_STEPS}. After {UPDATE_BY}, the bot will "
-            "stop accepting /claim and /review from outdated plugins. This command was run as usual.")
+            f"it changes: {SECURITY_URL}. To update: {UPDATE_STEPS}. The bot will soon stop accepting "
+            "/claim and /review from outdated plugins. This command was run as usual.")
 
 
 def with_notice(reply, notice):
@@ -830,6 +846,8 @@ def cmd_scan(args):
     issue = load_issue(args.issue)
     request = parse(issue["body"])
     found = problems(request)
+    if outdated_request(request):
+        found.append(outdated_request_problem())
     report = {"issue": args.issue, "request": request, "problems": found, "risky": [], "sha": None}
     author = issue["author"]["login"]
     info = None

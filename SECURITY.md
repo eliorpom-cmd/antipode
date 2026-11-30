@@ -87,8 +87,9 @@ own branch with `git`. It reports through its last commit, and the bot opens the
 no sign that the problem was used.
 
 **Why 0.5.0 is the version to have.** 0.5.0 signs the plugin's comments, so the bot can tell an
-up-to-date plugin from an old one. Comments from older plugins get a notice for now. From
-29 November 2026, 18:00 UTC, the bot will refuse `/claim` and `/review` from them.
+up-to-date plugin from an old one. Comments from older plugins get a notice for now; the
+bot will soon refuse `/claim` and `/review` from them. New or edited requests written with a plugin
+older than 0.5.1 are already held until the plugin is updated.
 
 ## Known limits
 
