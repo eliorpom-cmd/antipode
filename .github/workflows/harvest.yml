@@ -17,6 +17,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: write  # starts Commands when a command is still waiting
     steps:
       - uses: actions/checkout@v4
         with:

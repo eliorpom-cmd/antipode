@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parse_request import FORMAT_URL, parse, problems  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins", "antipode", "scripts"))
+from preflight import config_files  # noqa: E402  the scan refuses what preflight would refuse
 
 BOT = "antipode-bot"  # writes every visible comment and opens the pull requests
 # Records are trusted only from these accounts; github-actions wrote them before the bot existed.
@@ -32,14 +34,15 @@ BOTS = (BOT, "github-actions[bot]", "github-actions")
 CLAIM_HOURS = 6
 # The only comments the bot answers. Anything else must not take a place in the catch-up queue.
 COMMANDS = ("claim", "release", "delivered", "relay", "approve", "unflag", "review", "question", "flag")
+COMMAND_WAIT_SECONDS = 300  # a waiting command is picked up again by the next harvest
 FORK_WAIT_TRIES, FORK_WAIT_SECONDS = 12, 5
 READ_RETRY_WAITS = (2, 5, 10)  # seconds before each new try of a read that GitHub's servers failed
 SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
 # The plugin signs every comment it posts with this line. Commands without it come from a plugin
 # older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0). Before
-# 0.5.3, preflight can miss agent configuration that reviewers never saw.
+# 0.5.4, preflight can miss agent configuration that reviewers never saw.
 PLUGIN_MARK_RE = re.compile(r"\n?<!--\s*antipode-plugin\s+(\d+)\.(\d+)\.(\d+)\s*-->")
-MIN_PLUGIN = (0, 5, 3)
+MIN_PLUGIN = (0, 5, 4)
 # Donors. False: outdated plugins get a notice and their command still runs. True: it is refused.
 ENFORCE_PLUGIN = True
 PLUGIN_COMMANDS = ("claim", "review", "release")
@@ -76,9 +79,6 @@ RISKY_PATHS = [
     (re.compile(r"(^|/)conftest\.py$"), "pytest startup code"),
     (re.compile(r"\.(exe|dll|so|dylib|bin|jar)$"), "binary"),
 ]
-# Agent and hook folders. As a symbolic link or a submodule they hide their content from the scan and
-# from the reviewers' download, while tools still read them: such a request is refused.
-CONFIG_DIR_RE = re.compile(r"(^|/)\.(claude|codex|cursor|gemini|windsurf|husky|githooks|devcontainer|vscode)$")
 LINK_MODE, SUBMODULE_MODE = "120000", "160000"  # git tree entry modes
 MAX_LINK_TARGETS = 20  # one API call each
 LIFECYCLE_SCRIPTS = ("preinstall", "install", "postinstall", "prepare", "prepublish")
@@ -466,10 +466,12 @@ def risky_files(paths, package_json=None):
     return notes
 
 
-def hidden_config(entries):
-    """Agent config folders of a git tree that are a symbolic link or a submodule."""
-    return [e["path"] for e in entries
-            if e.get("mode") in (LINK_MODE, SUBMODULE_MODE) and CONFIG_DIR_RE.search(e.get("path", ""))]
+def hidden_config(entries, read_target):
+    """Agent config of a git tree that reviewers can't read (a linked folder, a submodule, a link that is
+    broken or leaves the repository). Same rule as preflight, which would refuse to start the session."""
+    tree = {e["path"]: (e.get("mode"), e.get("sha")) for e in entries if e.get("type") != "tree"}
+    _, bad = config_files(None, tree, read=lambda _, blob: read_target({"sha": blob}))
+    return sorted(bad)
 
 
 def link_notes(entries, read_target):
@@ -489,7 +491,8 @@ def link_notes(entries, read_target):
 
 def fetch_link_target(target, entry):
     import base64
-    blob = gh_json("api", f"repos/{target}/git/blobs/{entry['sha']}", check=False) or {}
+    # A failed read stops the scan (and alerts): it must not look like a broken link.
+    blob = gh_json("api", f"repos/{target}/git/blobs/{entry['sha']}") or {}
     try:
         return base64.b64decode(blob.get("content") or "").decode(errors="replace")
     except ValueError:
@@ -843,6 +846,14 @@ def plugin_adoption(issues, since):
             "current_logins": current, "outdated_logins": outdated}
 
 
+def pending_commands(issue, done=()):
+    """Comments with a known command that no bot reply answers yet, oldest first."""
+    answered = {r.get("cid") for r in records(issue["comments"]) if r.get("cid")}
+    return [c for c in issue["comments"]
+            if not is_bot(c) and command_verb(c.get("body")) in COMMANDS
+            and comment_id(c) not in answered and comment_id(c) not in done]
+
+
 def cmd_command(args):
     """Handle every slash comment the bot hasn't answered yet, oldest first.
 
@@ -856,10 +867,7 @@ def cmd_command(args):
     done = set()
     for _ in range(30):
         issue = load_issue(args.issue)
-        answered = {r.get("cid") for r in records(issue["comments"]) if r.get("cid")}
-        pending = [c for c in issue["comments"]
-                   if not is_bot(c) and command_verb(c.get("body")) in COMMANDS
-                   and comment_id(c) not in answered and comment_id(c) not in done]
+        pending = pending_commands(issue, done)
         if not pending:
             return
         comment = pending[0]
@@ -929,11 +937,15 @@ def cmd_scan(args):
                 tree = gh_json("api", f"repos/{request['repo']}/git/trees/{report['sha']}?recursive=1", check=False) or {}
                 paths = [item["path"] for item in tree.get("tree", []) if item.get("type") == "blob"]
                 if tree.get("truncated") or "tree" not in tree:
-                    report["risky"].append("repository too large to list every file: read it with extra care")
-                found += [f"`{safe(path, 120)}` is a symbolic link or a submodule: use a real folder, so reviewers "
-                          "can read what agents will load" for path in hidden_config(tree.get("tree", []))[:5]]
-                report["risky"] += link_notes(tree.get("tree", []),
-                                              lambda entry: fetch_link_target(request["repo"], entry))
+                    # preflight refuses it too: agent configuration could hide in the part GitHub left out
+                    found.append("GitHub can't list every file of the repository, so it can't be checked")
+                else:
+                    def read_target(entry):
+                        return fetch_link_target(request["repo"], entry)
+                    found += [f"`{safe(path, 120)}` can't be reviewed: a submodule, a linked folder, or a link that is "
+                              "broken, leaves the repository or goes through another link. Use real files"
+                              for path in hidden_config(tree["tree"], read_target)[:5]]
+                    report["risky"] += link_notes(tree["tree"], read_target)
                 report["risky"] += risky_files(paths, fetch_package_json(request["repo"], report["sha"], paths))
     mine = gh_json("issue", "list", "-R", repo(), "--author", author, "--state", "open",
                    "--json", "number,labels", "--limit", "100")
@@ -1346,6 +1358,16 @@ def harvest_issue(issue, now):
     apply_plan(number, plan)
 
 
+def catch_up_commands(issue, now):
+    """Start the Commands workflow when a command has waited too long: one run answers 30 at most, and
+    GitHub can drop queued runs. A separate run, because Commands handles one request at a time."""
+    if ALERT_LABEL in {label["name"] for label in issue["labels"]}:
+        return
+    posted = [iso_time(c.get("createdAt")) for c in pending_commands(issue)]
+    if any(at is not None and now - at > COMMAND_WAIT_SECONDS for at in posted):
+        gh("workflow", "run", "commands.yml", "-R", repo(), "-f", f"number={issue['number']}")
+
+
 def cmd_harvest(args):
     now = time.time()
     issues = gh_json("issue", "list", "-R", repo(), "--state", "open", "--limit", "500",
@@ -1354,6 +1376,7 @@ def cmd_harvest(args):
     for issue in issues:
         try:
             harvest_issue(issue, now)
+            catch_up_commands(issue, now)
         except Exception as error:  # one broken request must not stop the others
             print(f"harvest: request #{issue['number']} skipped: {error}", file=sys.stderr)
             failed.append(issue["number"])

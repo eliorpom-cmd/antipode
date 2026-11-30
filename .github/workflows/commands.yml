@@ -6,14 +6,20 @@ name: Commands
 on:
   issue_comment:
     types: [created]
+  workflow_dispatch:  # Harvest starts it when commands are still waiting
+    inputs:
+      number:
+        description: Request number
+        required: true
+        type: number
 
 concurrency:
-  group: commands-${{ github.event.issue.number }}
+  group: commands-${{ github.event.issue.number || inputs.number }}
   cancel-in-progress: false
 
 jobs:
   command:
-    if: startsWith(github.event.comment.body, '/') && github.event.comment.user.type != 'Bot' && github.event.comment.user.login != 'antipode-bot'
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.comment.body, '/') && github.event.comment.user.type != 'Bot' && github.event.comment.user.login != 'antipode-bot')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -26,12 +32,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ANTIPODE_BOT_TOKEN: ${{ secrets.ANTIPODE_BOT_TOKEN }}
-          NUMBER: ${{ github.event.issue.number }}
+          NUMBER: ${{ github.event.issue.number || inputs.number }}
         run: python3 scripts/ats.py command --issue "$NUMBER"
       - name: Tell the maintainer
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          NUMBER: ${{ github.event.issue.number }}
+          NUMBER: ${{ github.event.issue.number || inputs.number }}
         run: python3 scripts/alert.py --workflow "$GITHUB_WORKFLOW" --run-url "$RUN_URL" --issue "$NUMBER"

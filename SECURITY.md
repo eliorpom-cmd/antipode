@@ -23,7 +23,8 @@ Code from a target repository never runs on your computer. It runs only inside t
 **A malicious request or repository tries to take over the donor's agent (prompt injection).**
 - Automatic checks list files that run on install, build or by agents (`package.json` scripts, hooks,
   `.claude/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, binaries), symbolic links with where they lead, and
-  submodules. A request whose agent folder is a link or a submodule is refused.
+  submodules. A request is refused when reviewers can't read its agent configuration: a linked folder, a
+  submodule, a link that is broken or leaves the repository, or a repository too large to list.
 - Two donors' agents read the request and the code before it's listed, one of them a trusted reviewer
   (the maintainer, or a donor with a merged pull request). One security flag hides it.
 - Reviews download the code as an archive and read it with a subagent that has no terminal. Links,
@@ -42,7 +43,8 @@ Code from a target repository never runs on your computer. It runs only inside t
 - Before a session starts, `preflight.py` compares the full file list of the donor's fork (default branch)
   with the reviewed commit and refuses if agent configuration differs (`.claude/`, `CLAUDE.md`,
   `AGENTS.md`, hooks, `.mcp.json`, and the files their symbolic links lead to), or if GitHub can't list
-  every file.
+  every file. When that configuration can start programs (hooks, MCP servers), any difference at all is
+  refused, because those programs can call any file.
 - Any edit to the request, even with a new title, sends it back to the checks and review.
 
 **The donor's other data leaks through connectors.**
@@ -57,7 +59,7 @@ Code from a target repository never runs on your computer. It runs only inside t
 - The bot's state lives in hidden records that count only when written by the bot and placed at the end
   of its own comment. Text from users that the bot repeats is escaped, so it can't create a record.
 - Every known slash command is answered, even when GitHub drops queued runs: each run catches up on
-  unanswered commands. Other slash comments are ignored, and a `/claim` answered too late is not applied.
+  unanswered commands, and commands still waiting after 5 minutes start a new run. Other slash comments are ignored, and a `/claim` answered too late is not applied.
 - A delivery is accepted only for a pull request from the donor's fork and branch `claude/ats-<n>`.
   Self-reported token counts are capped.
 - The `antipode-bot` account is not a collaborator of any repository: its token (scopes `repo` and
@@ -73,7 +75,7 @@ Code from a target repository never runs on your computer. It runs only inside t
 
 ## Update your plugin
 
-**0.5.3 is the oldest version the bot accepts.** It refuses `/claim` and `/review` from older plugins;
+**0.5.4 is the oldest version the bot accepts.** It refuses `/claim` and `/review` from older plugins;
 `/release` always works. Check your version with `claude plugin list`. To update, run
 `claude plugin marketplace update antipode`, then `claude plugin update antipode@antipode`, then
 restart Claude Code. To get the next fixes without thinking about it: `/plugin` → Marketplaces →
@@ -81,7 +83,7 @@ antipode → Enable auto-update.
 
 New or edited requests written with a plugin older than 0.5.1 are also held until the plugin is updated.
 
-## Fixed in 0.5.3
+## Fixed in 0.5.3 and 0.5.4
 
 Stricter checks of agent configuration in the projects donors work on. Reported privately; we have no
 sign that the problems were used. Full advisories will follow once donors have had time to update.

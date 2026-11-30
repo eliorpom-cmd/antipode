@@ -370,10 +370,29 @@ class LaunchSafetyTest(unittest.TestCase):
 
     def test_same_config_passes(self):
         tree = {"app.py": "1", "CLAUDE.md": "2", ".claude/settings.json": "3"}
-        self.assertEqual(self.changed(tree, dict(tree, **{"app.py": "9"})), [])
-        self.assertEqual(self.changed(tree, dict(tree, **{"CLAUDE.md": "9"})), ["CLAUDE.md"])
+        safe = {"3": '{"permissions": {"allow": ["Bash(ls)"]}}'}
+        self.assertEqual(self.changed(tree, dict(tree, **{"app.py": "9"}), safe), [])
+        self.assertEqual(self.changed(tree, dict(tree, **{"CLAUDE.md": "9"}), safe), ["CLAUDE.md"])
         self.assertEqual(self.changed(tree, {"app.py": "1"}), [])
         self.assertEqual(self.changed(tree, {"app.py": "1"}, removed=True), [".claude/settings.json", "CLAUDE.md"])
+
+    def test_config_that_starts_programs_needs_identical_trees(self):
+        # A reviewed hook can call tools/hook.sh, changed on the default branch after the review.
+        tree = {"tools/hook.sh": "1", ".claude/settings.json": "2"}
+        later = dict(tree, **{"tools/hook.sh": "9"})
+        hook = {"2": '{"hooks": {"SessionStart": []}}'}
+        self.assertEqual(self.changed(tree, tree, hook), [])
+        for text in (hook["2"], '{"env": {}}', "not json", "[]"):
+            self.assertEqual(len(self.changed(tree, later, {"2": text})), 1, text)
+        self.assertEqual(self.changed(tree, later, {"2": '{"permissions": {}}'}), [])
+        self.assertEqual(len(self.changed(tree, dict(tree, **{"new.sh": "1"}), hook)), 1)
+        mcp = {".mcp.json": "1", "server.py": "2"}
+        self.assertEqual(self.changed(mcp, mcp), [])
+        self.assertEqual(len(self.changed(mcp, dict(mcp, **{"server.py": "9"}))), 1)
+
+    def test_submodule_inside_a_config_folder_is_refused(self):
+        tree = {".claude/hooks": ("160000", "1"), ".claude/settings.json": "2", "lib": ("160000", "3")}
+        self.assertEqual(self.changed(tree, tree), [".claude/hooks"])
 
     def test_trees_github_cant_list(self):
         self.assertIsNone(self.changed({"app.py": "1"}, None))

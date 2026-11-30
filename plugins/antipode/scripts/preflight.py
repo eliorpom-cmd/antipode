@@ -34,6 +34,10 @@ AGENT_CONFIG = re.compile(
 CONFIG_DIR = re.compile(r"(^|/)\.(claude|codex|cursor|gemini|windsurf|devcontainer|husky|githooks|vscode)$")
 LINK_MODE, SUBMODULE_MODE = "120000", "160000"  # git tree entry modes
 MAX_LINKS = 20  # one API call each
+STARTS_PROGRAMS = re.compile(r"(^|/)\.mcp\.json$")
+SETTINGS = re.compile(r"(^|/)\.claude/settings[^/]*\.json$")
+# Settings that start nothing. Any other key (hooks, env, plugins, helpers...) counts as code.
+SAFE_SETTINGS = {"$schema", "permissions", "model", "includeCoAuthoredBy", "attribution", "cleanupPeriodDays", "language"}
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # The cloud session gets no GitHub tools: a prompt injected through the target's code must not reach
 # the donor's other repositories. It reads public pages with curl and pushes one branch with git.
@@ -91,18 +95,22 @@ def tree_entries(repo, sha):
     return {e["path"]: (e.get("mode"), e.get("sha")) for e in tree["tree"] if e.get("type") != "tree"}
 
 
-def link_target(repo, path, blob):
-    """Path a symbolic link leads to, from the repository root. None when it can't be read or leaves it."""
+def read_blob(repo, blob):
+    """Content of a file. None when it can't be read."""
     data = gh_json("api", f"repos/{repo}/git/blobs/{blob}")
     try:
-        text = base64.b64decode((data or {}).get("content") or "").decode()
+        return base64.b64decode(data["content"]).decode() if data and "content" in data else None
     except ValueError:
         return None
-    target = posixpath.normpath(posixpath.join(posixpath.dirname(path), text))
+
+
+def link_path(path, text):
+    """Path a symbolic link at `path` leads to, from the repository root. None when it leaves the repository."""
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(path), text or ""))
     return None if not text or text.startswith("/") or target in (".", "..") or target.startswith("../") else target
 
 
-def config_files(repo, tree):
+def config_files(repo, tree, read=read_blob):
     """Agent config of a tree, with the files its symbolic links lead to: ({path: (mode, id)}, unreadable paths)."""
     todo = [p for p in tree if AGENT_CONFIG.search(p)]
     files, bad, links = {}, [], 0
@@ -111,11 +119,11 @@ def config_files(repo, tree):
         if path in files:
             continue
         files[path] = mode, blob = tree[path]
-        if mode in (LINK_MODE, SUBMODULE_MODE) and CONFIG_DIR.search(path):
-            bad.append(path)  # a whole config folder hidden behind a link or a submodule
+        if mode == SUBMODULE_MODE or (mode == LINK_MODE and CONFIG_DIR.search(path)):
+            bad.append(path)  # reviewers can't read it, or a whole config folder is hidden behind a link
         elif mode == LINK_MODE:
             links += 1
-            target = link_target(repo, path, blob) if links <= MAX_LINKS else None
+            target = link_path(path, read(repo, blob)) if links <= MAX_LINKS else None
             found = [p for p in tree if target and (p == target or p.startswith(target + "/"))]
             if not found:
                 bad.append(path)  # broken, outside the repository, or through another link
@@ -123,12 +131,26 @@ def config_files(repo, tree):
     return files, bad
 
 
+def runs_code(repo, path, entry):
+    """True when Claude Code can start a program because of this file, before the agent does anything."""
+    if STARTS_PROGRAMS.search(path):
+        return True
+    if not SETTINGS.search(path):
+        return False
+    try:
+        settings = json.loads(read_blob(repo, entry[1]) or "")
+    except ValueError:
+        return True
+    return entry[0] == LINK_MODE or not isinstance(settings, dict) or not set(settings) <= SAFE_SETTINGS
+
+
 def changed_config(reviewed_repo, reviewed_sha, repo, sha, removed=False):
     """Agent-config files of `repo`@`sha` that reviewers didn't see in the reviewed commit, or that can't be
     checked (None if GitHub can't list a tree). `removed` also reports those that are gone.
 
     Compares whole trees: GitHub's compare API starts at the merge base, so it says nothing when the
-    reviewed branch deleted a file that the other branch still has.
+    reviewed branch deleted a file that the other branch still has. Config that starts programs (hooks,
+    MCP servers) can call any file of the repository, so with it the two trees must be identical.
     """
     before, after = tree_entries(reviewed_repo, reviewed_sha), tree_entries(repo, sha)
     if before is None or after is None:
@@ -137,6 +159,9 @@ def changed_config(reviewed_repo, reviewed_sha, repo, sha, removed=False):
     touched = {p for p, entry in files.items() if before.get(p) != entry} | set(bad)
     if removed:
         touched |= {p for p in before if AGENT_CONFIG.search(p) and p not in after}
+    if before != after:
+        touched |= {f"{p} (it can start programs, and other files differ)" for p, entry in files.items()
+                    if p not in touched and runs_code(repo, p, entry)}
     return sorted(touched)
 
 

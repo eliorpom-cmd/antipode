@@ -200,13 +200,23 @@ class ReviewTest(unittest.TestCase):
     def test_links_and_submodules_are_listed_or_refused(self):
         entries = [{"path": "lib", "mode": "160000", "type": "commit"}, {"path": "z", "mode": "120000", "sha": "1"},
                    {"path": "CLAUDE.md", "mode": "120000", "sha": "2"}, {"path": "a.py", "mode": "100644"}]
-        self.assertEqual(ats.hidden_config(entries), [])  # a linked CLAUDE.md is common: listed, not refused
+        # A linked CLAUDE.md is common: listed, not refused.
+        targets = {"1": "x`<y>", "2": "docs/a.md"}
+        self.assertEqual(ats.hidden_config(entries + [{"path": "docs/a.md", "mode": "100644"}],
+                                           lambda e: targets[e["sha"]]), [])
         notes = ats.link_notes(entries, lambda e: {"1": "x`<y>", "2": "docs/a.md"}[e["sha"]])
         self.assertEqual(notes, ["`CLAUDE.md`: symbolic link to `docs/a.md`", "`z`: symbolic link to `x'&lt;y&gt;`",
                                  "`lib`: git submodule, not downloaded"])
         for mode in ("120000", "160000"):
-            self.assertEqual(ats.hidden_config([{"path": "pkg/.claude", "mode": mode}]), ["pkg/.claude"])
-        self.assertEqual(ats.hidden_config([{"path": ".claude/settings.json", "mode": "100644"}]), [])
+            self.assertEqual(ats.hidden_config([{"path": "pkg/.claude", "mode": mode, "sha": "1"}],
+                                               lambda e: "x"), ["pkg/.claude"])
+        self.assertEqual(ats.hidden_config([{"path": ".claude/settings.json", "mode": "100644"}], None), [])
+        self.assertEqual(ats.hidden_config([{"path": ".claude/hooks", "mode": "160000", "sha": "1"}], None),
+                         [".claude/hooks"])
+        for target in ("/etc/hosts", "../../x", "missing.md"):
+            self.assertEqual(ats.hidden_config([{"path": "CLAUDE.md", "mode": "120000", "sha": "1"}],
+                                               lambda e: target), ["CLAUDE.md"])
+        self.assertEqual(ats.hidden_config([{"path": "lib", "mode": "160000", "sha": "1"}], None), [])
         many = [{"path": f"l{i}", "mode": "120000", "sha": str(i)} for i in range(50)]
         self.assertEqual(ats.link_notes(many, lambda e: "x")[-1], "30 more symbolic links")
 
@@ -692,7 +702,7 @@ class UnaskedWorkflowsTest(unittest.TestCase):
 class PluginVersionTest(unittest.TestCase):
     """Donors on a plugin older than MIN_PLUGIN can't take or review a request (30/11)."""
 
-    MARK = "\n<!-- antipode-plugin 0.5.3 -->"
+    MARK = "\n<!-- antipode-plugin 0.5.4 -->"
 
     def setUp(self):
         from unittest import mock
@@ -701,7 +711,7 @@ class PluginVersionTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_signature_is_read(self):
-        self.assertEqual(ats.plugin_version("/claim" + self.MARK), (0, 5, 3))
+        self.assertEqual(ats.plugin_version("/claim" + self.MARK), (0, 5, 4))
         self.assertIsNone(ats.plugin_version("/claim"))
 
     def test_who_gets_the_notice(self):
@@ -729,7 +739,7 @@ class PluginVersionTest(unittest.TestCase):
     def test_notices(self):
         refused = ats.update_notice("bob", refused=True)
         self.assertIn("was not run", refused)
-        self.assertIn("plugin 0.5.3 or later", refused)
+        self.assertIn("plugin 0.5.4 or later", refused)
         for text in (refused, ats.update_notice("bob"), ats.outdated_request_problem()):
             self.assertIn("Enable auto-update", text)
         self.assertIn("was run as usual", ats.update_notice("bob"))
@@ -938,7 +948,7 @@ class LabelRepairTest(unittest.TestCase):
 
     def test_unknown_commands_dont_block_the_queue(self):
         plans = self.run_commands([("mallory", f"/x {i}", None) for i in range(100)]
-                                  + [("dana", "/claim\n<!-- antipode-plugin 0.5.3 -->", None)])
+                                  + [("dana", "/claim\n<!-- antipode-plugin 0.5.4 -->", None)])
         self.assertEqual([p["assign"] for p in plans], [["dana"]])
         self.assertEqual(self.run_commands([("mallory", "/", None), ("mallory", "/usr/bin is missing", None)]), [])
 
@@ -955,6 +965,25 @@ class LabelRepairTest(unittest.TestCase):
             self.assertEqual(len(ats.records([bot(plans[0]["reply"])])), 1)  # answered, so not read again
         release = self.run_commands([("dana", "/release push denied", None)])
         self.assertNotIn("was not run", release[0]["reply"])  # freeing a request always works
+
+    def test_waiting_commands_start_a_new_run(self):
+        now = 1_790_000_000
+        at = ats.datetime.fromtimestamp(now - 600, ats.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        new = ats.datetime.fromtimestamp(now - 60, ats.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def runs(*comments, labels=()):
+            issue = {"number": 7, "labels": [{"name": n} for n in labels], "comments": list(comments)}
+            with self.mock.patch.object(ats, "gh") as gh, \
+                    self.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+                ats.catch_up_commands(issue, now)
+            return [c.args for c in gh.call_args_list]
+
+        old = {"author": {"login": "dana"}, "body": "/claim", "createdAt": at, "url": "x#issuecomment-1"}
+        self.assertEqual(runs(old), [("workflow", "run", "commands.yml", "-R", "o/r", "-f", "number=7")])
+        self.assertEqual(runs(dict(old, createdAt=new)), [])  # its own run is probably still going
+        self.assertEqual(runs(dict(old, body="/x")), [])
+        self.assertEqual(runs(old, bot(ats.acknowledge("Taken.", "1"))), [])
+        self.assertEqual(runs(old, labels=[ats.ALERT_LABEL]), [])
 
     def test_every_command_is_known_to_the_queue(self):
         for verb in ats.COMMANDS:
