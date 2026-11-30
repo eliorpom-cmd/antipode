@@ -690,9 +690,9 @@ class UnaskedWorkflowsTest(unittest.TestCase):
 
 
 class PluginVersionTest(unittest.TestCase):
-    """28/11: the bot tells donors on old plugins (GitHub tools in the session before 0.4.0) to update."""
+    """Donors on a plugin older than MIN_PLUGIN can't take or review a request (30/11)."""
 
-    MARK = "\n<!-- antipode-plugin 0.5.0 -->"
+    MARK = "\n<!-- antipode-plugin 0.5.3 -->"
 
     def setUp(self):
         from unittest import mock
@@ -701,12 +701,13 @@ class PluginVersionTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_signature_is_read(self):
-        self.assertEqual(ats.plugin_version("/claim" + self.MARK), (0, 5, 0))
+        self.assertEqual(ats.plugin_version("/claim" + self.MARK), (0, 5, 3))
         self.assertIsNone(ats.plugin_version("/claim"))
 
     def test_who_gets_the_notice(self):
         self.assertTrue(ats.outdated_plugin("/claim", "bob"))
         self.assertTrue(ats.outdated_plugin("/review ok clarity=4\nfine\n<!-- antipode-plugin 0.4.2 -->", "bob"))
+        self.assertTrue(ats.outdated_plugin("/claim\n<!-- antipode-plugin 0.5.2 -->", "bob"))
         self.assertFalse(ats.outdated_plugin("/claim" + self.MARK, "bob"))
         self.assertFalse(ats.outdated_plugin("/approve", "bob"))  # not a plugin command
         self.assertFalse(ats.outdated_plugin("/review ok clarity=4\nx", "Owner"))  # the owner types by hand
@@ -725,10 +726,12 @@ class PluginVersionTest(unittest.TestCase):
                                   TARGET, NOW, {"records": []})
         self.assertNotIn("antipode-plugin", plan["reply"])
 
-    def test_enforced_notice_says_nothing_ran(self):
-        from unittest import mock
-        with mock.patch.object(ats, "ENFORCE_PLUGIN", True):
-            self.assertIn("was not run", ats.update_notice("bob"))
+    def test_notices(self):
+        refused = ats.update_notice("bob", refused=True)
+        self.assertIn("was not run", refused)
+        self.assertIn("plugin 0.5.3 or later", refused)
+        for text in (refused, ats.update_notice("bob"), ats.outdated_request_problem()):
+            self.assertIn("Enable auto-update", text)
         self.assertIn("was run as usual", ats.update_notice("bob"))
 
     def test_adoption_counts_each_donor_once_at_their_newest_version(self):
@@ -751,7 +754,7 @@ class PluginVersionTest(unittest.TestCase):
 
 
 class OutdatedRequestTest(unittest.TestCase):
-    """30/11: requests from plugins older than 0.5.1 are held; donors' commands still run."""
+    """30/11: requests from plugins older than 0.5.1 are held."""
 
     ROOT = os.path.join(os.path.dirname(__file__), "..", "plugins", "antipode")
     OLD = "The repository is public and the request follows"
@@ -811,9 +814,6 @@ class OutdatedRequestTest(unittest.TestCase):
         path = os.path.join(os.path.dirname(__file__), "..", ".github", "ISSUE_TEMPLATE", "request.yml")
         with open(path) as f:
             self.assertRegex(f.read(), ats.REQUEST_RULE_RE)
-
-    def test_donors_are_not_blocked(self):
-        self.assertFalse(ats.ENFORCE_PLUGIN)
 
 
 class LabelRepairTest(unittest.TestCase):
@@ -937,7 +937,8 @@ class LabelRepairTest(unittest.TestCase):
         return plans
 
     def test_unknown_commands_dont_block_the_queue(self):
-        plans = self.run_commands([("mallory", f"/x {i}", None) for i in range(100)] + [("dana", "/claim", None)])
+        plans = self.run_commands([("mallory", f"/x {i}", None) for i in range(100)]
+                                  + [("dana", "/claim\n<!-- antipode-plugin 0.5.3 -->", None)])
         self.assertEqual([p["assign"] for p in plans], [["dana"]])
         self.assertEqual(self.run_commands([("mallory", "/", None), ("mallory", "/usr/bin is missing", None)]), [])
 
@@ -945,6 +946,15 @@ class LabelRepairTest(unittest.TestCase):
         plans = self.run_commands([("dana", "/claim", "2026-11-01T00:00:00Z")])
         self.assertEqual([(p["assign"], p["add"]) for p in plans], [([], [])])
         self.assertIn("more than 6 hours old", plans[0]["reply"])
+
+    def test_outdated_donors_cannot_claim_or_review(self):
+        for body in ("/claim", "/claim\n<!-- antipode-plugin 0.5.2 -->", "/review ok clarity=4\nfine"):
+            plans = self.run_commands([("dana", body, None)])
+            self.assertEqual([(p["assign"], p["add"], p["remove"]) for p in plans], [([], [], [])], body)
+            self.assertIn("was not run", plans[0]["reply"])
+            self.assertEqual(len(ats.records([bot(plans[0]["reply"])])), 1)  # answered, so not read again
+        release = self.run_commands([("dana", "/release push denied", None)])
+        self.assertNotIn("was not run", release[0]["reply"])  # freeing a request always works
 
     def test_every_command_is_known_to_the_queue(self):
         for verb in ats.COMMANDS:

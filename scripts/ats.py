@@ -36,17 +36,21 @@ FORK_WAIT_TRIES, FORK_WAIT_SECONDS = 12, 5
 READ_RETRY_WAITS = (2, 5, 10)  # seconds before each new try of a read that GitHub's servers failed
 SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
 # The plugin signs every comment it posts with this line. Commands without it come from a plugin
-# older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0).
+# older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0). Before
+# 0.5.3, preflight can miss agent configuration that reviewers never saw.
 PLUGIN_MARK_RE = re.compile(r"\n?<!--\s*antipode-plugin\s+(\d+)\.(\d+)\.(\d+)\s*-->")
-MIN_PLUGIN = (0, 5, 0)
+MIN_PLUGIN = (0, 5, 3)
 # Donors. False: outdated plugins get a notice and their command still runs. True: it is refused.
-ENFORCE_PLUGIN = False
+ENFORCE_PLUGIN = True
 PLUGIN_COMMANDS = ("claim", "review", "release")
+BLOCKED_COMMANDS = ("claim", "review")  # `/release` always runs: it frees a request, it starts nothing
 # Requesters. Requests carry no signature, but plugins 0.5.1 and later (and the web form) write the
 # legality rule. Without it, the request comes from an older plugin and is held until it is updated.
 REQUEST_RULE_RE = re.compile(r"\brequest is legal\b", re.IGNORECASE)
 PLUGIN_NOTICE_SINCE = "2026-11-28T17:00:00Z"  # when outdated plugins started getting the notice
-SECURITY_URL = "https://github.com/eliorpom-cmd/antipode/blob/main/SECURITY.md#fixed-in-040"
+SECURITY_URL = "https://github.com/eliorpom-cmd/antipode/blob/main/SECURITY.md#update-your-plugin"
+AUTO_UPDATE = ("Antipode is new and gets frequent fixes, some of them for security: turn on auto-update so you have "
+               "them without thinking about it (`/plugin` → Marketplaces → antipode → Enable auto-update).")
 UPDATE_STEPS = ("`claude plugin marketplace update antipode`, then `claude plugin update antipode@antipode`, "
                 "then restart Claude Code")
 EXPIRE_DAYS = 30
@@ -793,20 +797,20 @@ def outdated_request_problem():
     return ("this request was written with an outdated Antipode plugin, which skips checks made since (legal "
             f"work, what a Linux cloud session can build). To update: {UPDATE_STEPS}. Then run "
             "`/antipode:ask` and ask it to check this request again, with the Rules section copied from its "
-            f"current request format ({FORMAT_URL})")
+            f"current request format ({FORMAT_URL}). {AUTO_UPDATE}")
 
 
-def update_notice(author):
+def update_notice(author, refused=False):
     """What an outdated plugin's user reads. The old plugin shows the bot's answer to them."""
-    if ENFORCE_PLUGIN:
-        return (f"@{author} your Antipode plugin is out of date, so this command was not run. It fixes a "
-                f"security problem, described here: {SECURITY_URL}. To update: {UPDATE_STEPS}. Then try "
-                "again.")
+    if refused:
+        need = ".".join(str(n) for n in MIN_PLUGIN)
+        return (f"@{author} this command was not run: it needs Antipode plugin {need} or later, which fixes "
+                f"security problems ({SECURITY_URL}). To update: {UPDATE_STEPS}. Then try again.\n\n"
+                f"{AUTO_UPDATE}")
     return (f"**@{author} your Antipode plugin is out of date. Please update it now.** "
-            "This isn't cosmetic: older versions start donor sessions with your GitHub tools, so a prompt "
-            "hidden in a stranger's repository could reach your other repositories. The fix and what "
-            f"it changes: {SECURITY_URL}. To update: {UPDATE_STEPS}. The bot will soon stop accepting "
-            "/claim and /review from outdated plugins. This command was run as usual.")
+            f"Newer versions fix security problems: {SECURITY_URL}. To update: {UPDATE_STEPS}. "
+            "`/claim` and `/review` are refused until then. This command was run as usual.\n\n"
+            f"{AUTO_UPDATE}")
 
 
 def with_notice(reply, notice):
@@ -868,9 +872,9 @@ def cmd_command(args):
         if stale_claim(comment, time.time()):
             plan = empty_plan(reply=f"@{author} this `/claim` is more than {CLAIM_HOURS} hours old, so it was not "
                                     "applied. Post it again if you still want the request.")
-        elif outdated and ENFORCE_PLUGIN:
+        elif outdated and ENFORCE_PLUGIN and command_verb(body) in BLOCKED_COMMANDS:
             plan = {"add": [], "remove": [], "assign": [], "unassign": [], "close": False,
-                    "reply": update_notice(author)}
+                    "reply": update_notice(author, refused=True)}
         else:
             ctx = command_context(issue, author, body)
             plan = handle_command(body, author, labels, assignees, ctx["request"].get("repo") or "", time.time(), ctx)

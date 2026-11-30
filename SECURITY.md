@@ -71,12 +71,22 @@ Code from a target repository never runs on your computer. It runs only inside t
 - Repository, branch, commit and model are validated against strict patterns before use. The skills run
   scripts that call `gh` with argument lists, never with pasted strings.
 
-## Fixed in 0.4.0
+## Update your plugin
 
-**Update your plugin if it is older than 0.5.0.** Check with `claude plugin list`. To update, run
+**0.5.3 is the oldest version the bot accepts.** It refuses `/claim` and `/review` from older plugins;
+`/release` always works. Check your version with `claude plugin list`. To update, run
 `claude plugin marketplace update antipode`, then `claude plugin update antipode@antipode`, then
 restart Claude Code. To get the next fixes without thinking about it: `/plugin` → Marketplaces →
 antipode → Enable auto-update.
+
+New or edited requests written with a plugin older than 0.5.1 are also held until the plugin is updated.
+
+## Fixed in 0.5.3
+
+Stricter checks of agent configuration in the projects donors work on. Reported privately; we have no
+sign that the problems were used. Full advisories will follow once donors have had time to update.
+
+## Fixed in 0.4.0
 
 **The problem.** Before 0.4.0, the cloud session that `/antipode:give` starts kept Claude Code's
 GitHub tools. Those tools act with the access the donor gave the Claude GitHub app. A prompt hidden in
@@ -88,11 +98,6 @@ donor's name. Reviews and automatic checks look for such prompts, but they can m
 The session starts with no connectors and with the GitHub tools disallowed, so it can only push its
 own branch with `git`. It reports through its last commit, and the bot opens the pull request. We have
 no sign that the problem was used.
-
-**Why 0.5.0 is the version to have.** 0.5.0 signs the plugin's comments, so the bot can tell an
-up-to-date plugin from an old one. Comments from older plugins get a notice for now; the
-bot will soon refuse `/claim` and `/review` from them. New or edited requests written with a plugin
-older than 0.5.1 are already held until the plugin is updated.
 
 ## Known limits
 
