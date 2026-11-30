@@ -85,8 +85,11 @@ New or edited requests written with a plugin older than 0.5.1 are also held unti
 
 ## Fixed in 0.5.3 and 0.5.4
 
-Stricter checks of agent configuration in the projects donors work on. Reported privately; we have no
-sign that the problems were used. Full advisories will follow once donors have had time to update.
+Stricter checks of agent configuration in the projects donors work on. We have no sign that the problems
+were used. Reported privately by
+[nik-kl](https://github.com/nik-kl): [linked agent folders](https://github.com/eliorpom-cmd/antipode/security/advisories/GHSA-f8wv-jgjq-7p33),
+[config on the fork's default branch](https://github.com/eliorpom-cmd/antipode/security/advisories/GHSA-4vq4-vmqp-75qj) and
+[blocked commands](https://github.com/eliorpom-cmd/antipode/security/advisories/GHSA-4c2q-9985-9rhg). 0.5.4 closes related gaps.
 
 ## Fixed in 0.4.0
 
