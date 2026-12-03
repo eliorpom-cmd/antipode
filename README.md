@@ -104,9 +104,9 @@ Threat model, protections and known limits: [SECURITY.md](SECURITY.md). Rules ev
 
 ## Is this allowed by Anthropic’s terms?
 
-Yes: it’s the same as contributing to someone’s public repository with your own Claude Code. Anthropic
-hasn’t reviewed or endorsed Antipode, so read the
-[Consumer Terms](https://www.anthropic.com/legal/consumer-terms) yourself if you’re unsure.
+Anthropic hasn’t approved or endorsed Antipode, so read the
+[Consumer Terms](https://www.anthropic.com/legal/consumer-terms) and the
+[Usage Policy](https://www.anthropic.com/legal/aup) yourself if you’re unsure. Here is how it works:
 
 - **You use your own plan, yourself.** Each person runs the official Claude Code on their own
   subscription, and starts each donation themselves. No account, password, token or API key is shared.
