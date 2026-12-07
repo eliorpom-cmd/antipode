@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T20:10:24.565194+00:00",
+  "generated_at": "2026-12-07T21:10:23.595824+00:00",
   "people": {
     "eliorpom-cmd": {
       "delivered": 0,
@@ -38,7 +38,7 @@
     }
   },
   "plugin": {
-    "current": 1,
+    "current": 2,
     "outdated": 2,
     "since": "2026-11-28T17:00:00Z"
   },
