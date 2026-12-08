@@ -491,6 +491,28 @@ class HarvestTest(unittest.TestCase):
         self.assertIn("`@carol`", body)
         self.assertNotIn("``", body)
 
+    def test_pr_body_keeps_a_long_description_whole(self):
+        # Request #24's report was 12,254 characters and the PR showed the first 6,000, cut mid-sentence.
+        report = "## What changed\n" + "".join(f"- bug {i}: details of the fix\n" for i in range(600))
+        report += "## Choices I made\n- Unfixed proven bugs beyond 10: none."
+        self.assertGreater(len(report), 12_000)
+        status = ats.parse_status("t\n\n" + report + "\n\nAntipode-Status: delivered")
+        body = ats.pr_body(status, "https://github.com/x/y/issues/24", "bob", 24, "abc123")
+        self.assertIn("Unfixed proven bugs beyond 10: none.", body)
+        self.assertNotIn("was cut here", body)
+
+    def test_pr_body_says_where_the_rest_is(self):
+        lines = "".join(f"line {i:06d} of the report\n" for i in range(4000))
+        status = ats.parse_status("t\n\n```\n" + lines + "```\nEND\n\nAntipode-Status: delivered")
+        body = ats.pr_body(status, "https://github.com/x/y/issues/6", "bob", 6, "abc123")
+        self.assertLess(len(body), 65_536)
+        self.assertNotIn("END", body)
+        self.assertIn("All of it is in the message of commit abc123.", body)
+        note = body.split("\n\n---\n\n")[0]
+        self.assertEqual(note.count("```") % 2, 0)  # the notice is not swallowed by an open code block
+        self.assertRegex(note, r"of the report\n```\n\n\*This description was cut here")
+        self.assertIn("Made with [Antipode]", body)
+
     def test_note_goes_before_the_record(self):
         reply = ats.record_comment("Partly done.", {"event": "relay"})
         out = ats.with_note(reply, "## Left\n- tests <b>")

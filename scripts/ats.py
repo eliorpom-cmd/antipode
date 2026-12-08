@@ -1167,11 +1167,29 @@ def no_mentions(text):
     return MENTION_RE.sub(r"`@\1`", text)
 
 
-def pr_body(status, issue_url, donor, issue):
+PR_NOTE_LIMIT = 60_000  # GitHub refuses a pull request body over 65,536 characters; the rest is ours
+
+
+def fit_note(text, sha=None):
+    """The session's description, whole when GitHub can take it. A longer one is cut at a line
+    break and says so, pointing to the commit that holds all of it. Until 8 December it was cut at
+    6,000 characters with no sign: the PR for request #24 stopped mid-sentence, and its list of
+    files read and of bugs left unfixed showed only in the commit message."""
+    if len(text) <= PR_NOTE_LIMIT:
+        return text
+    cut = text.rfind("\n", 0, PR_NOTE_LIMIT)
+    kept = text[:cut if cut > 0 else PR_NOTE_LIMIT].rstrip()
+    if kept.count("```") % 2:
+        kept += "\n```"  # a cut inside a code block would swallow the notice below
+    where = f"the message of commit {sha}" if sha else "the message of the branch’s last commit"
+    return kept + f"\n\n*This description was cut here, at GitHub’s size limit. All of it is in {where}.*"
+
+
+def pr_body(status, issue_url, donor, issue, sha=None):
     """A one-line context, the session's description, then a footer that says how the pull request
     came to be. The footer is the same on every bot pull request, so a search for "Made with
     Antipode" finds them. People are linked, never @mentioned: nobody gets a notification from it."""
-    note = no_mentions(status["body"][:6000]) or "No description."
+    note = fit_note(no_mentions(status["body"]), sha) or "No description."
     who = f"[{donor}](https://github.com/{donor})"
     request = f"[Antipode request #{issue}]({issue_url})"
     # A squash merge is authored by the bot, which opened the pull request, with the donor as
@@ -1345,7 +1363,7 @@ def harvest_issue(issue, now):
     if status["status"] == "delivered":
         issue_url = f"https://github.com/{repo()}/issues/{number}"
         pr_url = open_pull_request(target, base, donor, number, status["title"],
-                                   pr_body(status, issue_url, donor, number), head["sha"])
+                                   pr_body(status, issue_url, donor, number, head["sha"]), head["sha"])
     text = harvest_command(status, number, donor, target, pr_url)
     ctx = command_context(full, donor, text)
     plan = handle_command(text, donor, {l["name"] for l in full["labels"]},
