@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-07T23:10:24.231874+00:00",
+  "generated_at": "2026-12-08T00:10:30.338138+00:00",
   "people": {
     "eliorpom-cmd": {
       "delivered": 0,
       "donated_tokens": 0,
       "last_donation_at": null,
       "merged": 0,
-      "received_tokens": 3019569
+      "received_tokens": 4703490
     },
     "hhptvoka1379": {
       "delivered": 0,
@@ -30,9 +30,9 @@
       "received_tokens": 0
     },
     "twistedwhitebranch": {
-      "delivered": 8,
-      "donated_tokens": 4099910,
-      "last_donation_at": "2026-11-29T09:08:55+00:00",
+      "delivered": 9,
+      "donated_tokens": 5783831,
+      "last_donation_at": "2026-12-07T23:20:58+00:00",
       "merged": 6,
       "received_tokens": 0
     }
@@ -43,8 +43,8 @@
     "since": "2026-11-28T17:00:00Z"
   },
   "totals": {
-    "delivered": 9,
-    "donated_tokens": 4864094,
+    "delivered": 10,
+    "donated_tokens": 6548015,
     "merged": 7,
     "requests": 25
   }
