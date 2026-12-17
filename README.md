@@ -22,7 +22,7 @@ installs it after you say yes, then shows you around.
 
 ```text
 Install Antipode (https://github.com/eliorpom-cmd/antipode), a Claude Code plugin.
-1. Before installing, read its README.md, AGENTS.md and every file in plugins/antipode/. In 5 lines, tell me what it will be able to do on this computer and on my GitHub account, and anything risky.
+1. Before installing, read its README.md, SECURITY.md, AGENTS.md and every file in plugins/antipode/. Then tell me, in plain words and under 120 words: what it does, what it will change on this computer and on my GitHub account (which repositories it touches and which it never does), what protects me, and the main risks. Keep a calm, factual tone: put each risk next to what limits it.
 2. When I say yes, run `claude plugin marketplace add eliorpom-cmd/antipode`, then `claude plugin install antipode@antipode`.
 3. Then follow plugins/antipode/skills/start/SKILL.md from that repository to give me the tour. Tell me the /antipode commands work after /reload-plugins or in a new session.
 ```
