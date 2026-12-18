@@ -1,0 +1,36 @@
+# A GitHub release for each new plugin version, with its CHANGELOG.md section as the notes.
+# Runs when plugin.json or the changelog changes on main; a version that already has its tag is left alone.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - plugins/antipode/.claude-plugin/plugin.json
+      - CHANGELOG.md
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release if this version has none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 scripts/release_notes.py version)"
+          tag="v$version"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already released"
+            exit 0
+          fi
+          python3 scripts/release_notes.py notes "$version" > notes.md
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Antipode $version" --notes-file notes.md --latest

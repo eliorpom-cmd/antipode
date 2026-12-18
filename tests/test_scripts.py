@@ -575,3 +575,33 @@ class ReadUsageWaitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangelogTest(unittest.TestCase):
+    """Each plugin version ships with notes: the Release workflow copies them into the GitHub release."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import release_notes
+        self.rn = release_notes
+
+    def test_current_version_has_notes(self):
+        version = self.rn.plugin_version()
+        with open(self.rn.CHANGELOG, encoding="utf-8") as f:
+            self.assertTrue(self.rn.section(f.read(), version), f"CHANGELOG.md needs a section for {version}")
+
+    def test_section_stops_at_the_next_version(self):
+        text = "# Changelog\n\n## 1.2.0 (2026-01-02)\n\n- new\n\n## 1.1.0 (2026-01-01)\n\n- old\n"
+        self.assertEqual(self.rn.section(text, "1.2.0"), "- new")
+        self.assertEqual(self.rn.section(text, "1.1.0"), "- old")
+
+    def test_missing_or_empty_section_is_none(self):
+        text = "## 1.2.0 (2026-01-02)\n\n## 1.1.0\n\n- old\n"
+        self.assertIsNone(self.rn.section(text, "1.2.0"))
+        self.assertIsNone(self.rn.section(text, "1.3.0"))
+        self.assertIsNone(self.rn.section(text, "1.1"))  # no prefix match: 1.1 is not 1.1.0
+
+    def test_script_prints_the_notes(self):
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "release_notes.py"), "notes"],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertTrue(out.strip().startswith("- "))

@@ -48,6 +48,8 @@ claude plugin marketplace update antipode && claude plugin update antipode@antip
 then restart Claude Code. **Auto-update** turns on by itself the first time you run an Antipode command
 (Antipode is new and gets frequent fixes, some of them for security). To turn it off: `/plugin` →
 Marketplaces → antipode → Disable auto-update; Antipode leaves that choice alone.
+What changed in each version: [CHANGELOG.md](CHANGELOG.md), also posted as
+[releases](https://github.com/eliorpom-cmd/antipode/releases) (Watch → Custom → Releases to be told).
 
 ## How it works
 
