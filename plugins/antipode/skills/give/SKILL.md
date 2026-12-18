@@ -9,8 +9,13 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
 `ROOT/references/setup.md` first. `PY` is the Python command it found. `C=eliorpom-cmd/antipode`.
 `T` is a temporary folder: `T=$(mktemp -d)` (on Windows, a new folder under `%TEMP%`).
 
+0. **Auto mode.** If you are running in auto mode, say now that it refuses to create the cloud
+   session at step 8, and ask the user to switch it off (Shift+Tab) and run `/antipode:give` again.
+   Stop there: better now than after a request was claimed.
 1. **Budget.** `PY ROOT/scripts/read_usage.py`. Show what's left of the week, time to reset, and the
-   proposed ceiling. Let the user lower it ("20% max").
+   proposed ceiling. Ask the user, with your question tool, to confirm it or set a lower one ("20% max"),
+   and wait for the answer: nothing else runs, not even the review in step 2, before the user has set
+   this cap. It also limits the review: skip step 2 if the cap is under 10%.
    - `no_cache` or `stale`: run it again with `--wait 30` (the status line refreshes the cache by
      itself within seconds). Still nothing: ask the user, with your question tool, what `/usage` shows
      for the current week (options: under 25% used, 25-50%, 50-75%, over 75%; they can type the exact
@@ -21,7 +26,7 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    - Ceiling 0 (5% or less left): say there isn't enough left to give safely this week, and stop.
 2. **Shared work.** Tell the user in one line that giving starts with reviewing up to 2 requests waiting
    to be listed, which keeps every donor safe and costs a few minutes of their limit. Follow
-   `ROOT/references/review.md`. Skip it if the ceiling is under 10%.
+   `ROOT/references/review.md`. Skip it if the cap is under 10%.
 3. **Shortlist.**
    ```
    gh issue list -R $C --state open --limit 200 --json number,title,body,labels,createdAt,author > "$T/issues.json"
@@ -36,16 +41,21 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    a last line "or say: pick for me". Wait for a number, "pick for me", or "more" to draw again.
    An empty list: say nothing fits right now, and that `/antipode:ask` on one of
    their own public repositories is the other way to use Antipode today.
-4. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.6 -->'`; if this
+4. **Fork and cloud access, before claiming.** Nothing here locks the request, so a problem found now
+   costs nobody anything. `gh repo fork <repo> --clone=false` (no-op if the fork exists). Then ask the
+   user, with your question tool, how the Claude GitHub app is set up (the cloud session pushes through it),
+   unless `~/.cache/antipode/github_app` says `all`:
+   - **All repositories**: write `all` to `~/.cache/antipode/github_app` (never asked again), go on.
+   - **Only select repositories**: add `<fork>` at https://github.com/settings/installations, then go on.
+   - **Never used Claude Code on the web / not sure**: open https://claude.ai/code once, connect GitHub
+     and install the Claude GitHub app when it asks, then go on.
+   Wait for them to say it's done. (If the push is refused anyway, the bot frees the request after 45
+   minutes and says why.)
+5. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.7 -->'`; if this
    fails, show the error and stop). Wait up to 2 minutes for the bot's answer
    (`gh issue view <n> -R $C --json assignees,comments`): if the user is assigned, go on; otherwise tell
    them what the bot said (taken by someone else, account too new, already holding a request) and offer
-   the next one.
-5. **Fork.** `gh repo fork <repo> --clone=false` (no-op if the fork exists).
-   Then ask the user in one line: if their Claude GitHub app is set to "Only select repositories",
-   add `<fork>` at https://github.com/settings/installations now, or the cloud session can't push.
-   Wait for them to say it's done or that the app isn't restricted. (If the push is refused anyway,
-   the bot frees the request after 45 minutes and says why.)
+   the next one (its fork step again first).
 6. **Cost ceiling.** The cloud session can't see the weekly limit, so it gets a number in
    `cost_usd`: what its tokens would cost at API prices, which follows the plan limit across
    token kinds and models. Cost per weekly percent, from the user's own logs:
@@ -78,7 +88,7 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
      request and posts on the request.
    Read the routine back: if `mcp_connections` isn't empty or `disallowed_tools` is missing, comment
    `/release session settings`, tell the user, and stop.
-   If routine creation is refused (auto mode blocks it) or unavailable: comment `/release could not
+   If routine creation is refused anyway (auto mode switched on since step 0) or unavailable: comment `/release could not
    start a cloud session`, and tell the user to switch auto mode off (Shift+Tab) and run
    `/antipode:give` again. There is no other way to start the session: a terminal session can't be
    given these two settings.

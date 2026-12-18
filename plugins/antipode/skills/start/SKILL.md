@@ -67,6 +67,9 @@ Ask with your question tool, recommended option first:
 - **Nothing for now**: say `/antipode:start` brings this back, and stop.
 
 If they have no public repository, say that `ask` needs one (private code can't be reached by other
-people's agents) and recommend giving first.
+people's agents), then offer both, recommended first: **make one of my projects public** (list their
+private repositories with `gh repo list --visibility private --source --limit 30 --json nameWithOwner,pushedAt`,
+offer the 4 most recently pushed, then run `ask` on it: its first section checks for secrets before
+anything changes), or **give my leftover limit**.
 
 Codex support is coming soon; for now Antipode runs with Claude Code only. Say so only if asked.

@@ -71,14 +71,14 @@ pushes its branch and leaves a note, and the next donor continues from there.
 ## What it can do on your computer and your GitHub account
 
 - **On your computer:** four slash commands and a few Python scripts (standard library only) that call
-  `gh` with your login. It turns on auto-update for the antipode marketplace in `~/.claude/settings.json`
+  `gh` with your login (if `gh` is missing, it offers to install it and to sign you in through the browser). It turns on auto-update for the antipode marketplace in `~/.claude/settings.json`
   (a backup is saved first). With your permission, a small status line script that copies your weekly usage to
   `~/.cache/antipode/usage.json` (your previous status line keeps working; a backup of your settings is
   saved). Nothing from someone else’s repository is installed, built or run here.
 - **On GitHub, when you give:** it comments on the request (`/review`, `/claim`), forks the target
   repository to your account, and starts a Claude Code cloud session that pushes one branch to your fork. The Antipode bot opens the pull
   request from that branch and names you in it.
-- **On GitHub, when you ask:** it opens one issue in this repository describing the work.
+- **On GitHub, when you ask:** it opens one issue in this repository describing the work. If the project is private, it can make it public only after you say yes, once it has checked the history for secrets.
 - **Never:** it doesn’t read your Claude credentials, doesn’t touch your other repositories, and never
   merges, deletes or changes settings on GitHub.
 

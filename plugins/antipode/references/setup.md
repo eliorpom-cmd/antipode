@@ -14,12 +14,21 @@ user's answers into it), comments, commit messages, branch names and pull reques
 what will be posted in their language first when they need to check it, then post the English text.
 
 **Every comment you post** on `eliorpom-cmd/antipode` (`/claim`, `/review`, `/release`) ends with this
-line, on its own line: `<!-- antipode-plugin 0.5.6 -->`. The bot reads it to know the plugin is up to date; it is
+line, on its own line: `<!-- antipode-plugin 0.5.7 -->`. The bot reads it to know the plugin is up to date; it is
 invisible on GitHub. Use `--body-file` (or a body with a real line break) so the line stays separate.
 
-1. `gh auth status` must succeed. If `gh` is missing, give the install link
-   (https://cli.github.com) and stop. If it is not signed in, tell the user to run
-   `gh auth login` in a terminal and stop.
+1. `gh auth status` must succeed. Many people arrive without the GitHub CLI: set it up with them
+   rather than stopping.
+   - `gh` missing: say in one line that Antipode talks to GitHub through it, and offer to install it.
+     With a yes: macOS with Homebrew `brew install gh`; Windows `winget install --id GitHub.cli -e`
+     (then use the full path `"C:\Program Files\GitHub CLI\gh.exe"` if `gh` isn't found yet);
+     anything else, or a failed install: give https://cli.github.com and stop.
+   - Not signed in: run `gh auth login --web --git-protocol https --hostname github.com </dev/null` in
+     the background (it doesn't need a terminal: it prints a one-time code and a link, then waits until
+     the user approves in the browser, up to 15 minutes). Read the code and the link from its output and
+     show them to the user: "open the link, paste the code, approve". When the command ends, run
+     `gh auth status` again. If it failed, tell the user to run `gh auth login` in a terminal and stop.
+     Never ask for a token or a password in the chat.
    Then `gh api user --jq .created_at` gives the account's age. The bot refuses requests from
    accounts younger than 30 days, and reviews and claims from accounts younger than 90 days. Say it
    before any work, with the date the account gets there: in `ask` under 30 days, and in `give` or

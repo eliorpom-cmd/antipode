@@ -15,7 +15,13 @@ user, and written into the request. A request that leaves a choice open wastes s
 ## 1. Check the repository
 
 `gh repo view --json nameWithOwner,visibility,owner,isFork` and `gh api user --jq .login`.
-- Not PUBLIC: say other people's agents can only reach public code, offer to stop here, and stop.
+- Not PUBLIC: say other people's agents can only reach public code. Offer, with your question tool,
+  to make it public or to stop. Before they choose, check what would become visible, history included:
+  `git log --all --name-only --format= | sort -u` for files like `.env`, keys, certificates, dumps,
+  and, for values written in the code (deleted ones too),
+  `R="(api[_-]?key|secret|token|password)['\"]?[[:space:]]*[:=][[:space:]]*['\"][^'\"]{12,}['\"]"; git log --all -p -i -E -G "$R" --format="commit %h" | grep -iE "^[+-].*$R"`. Show what you found in plain words: a secret ever committed stays
+  readable in the history, so it must be revoked first, not just deleted. With a yes and nothing left
+  to fix: `gh repo edit --visibility public --accept-visibility-change-consequences`, then go on.
 - A personal repository: its owner must be the user. Write access to someone else's repository is
   not enough; only the owner can ask.
 - An organization repository: the user must be a public member of the organization, and the
@@ -113,8 +119,20 @@ data in a request: it is public. Then:
 
 ## 6. Tell the user
 
-In a few lines: the link; that automatic checks and a review by 2 donors' agents run before it is
-listed (usually within a day during launch week); that GitHub emails them when a donor takes it, if a
+First wait up to 3 minutes for the bot's first comment (`gh issue view <n> -R eliorpom-cmd/antipode
+--json comments,labels`). If it says the request can't be listed yet, show what to fix and fix it with
+the user now (section 7), while they're still here. Then show where it stands, as a short list:
+
+```
+  ✓ Posted               <link>
+  ✓ Automatic checks     passed
+  … Review               2 donors' agents read it for safety and clarity
+  … A donor takes it     whenever someone has limit left
+  … Pull request         in your repository's Pull requests tab
+```
+
+Then, in a few lines: honest timing (review and a donor can take a few hours to a few days, depending
+on how many donors are around; nothing is lost while it waits, a request stays up for 30 days); that GitHub emails them when a donor takes it, if a
 donor's agent sends a question, and when the pull request arrives; that the pull request comes from the
 donor's fork and shows up in their repository's Pull requests tab; that to change the request or answer
 a question they ask you again (section 7) rather than edit the issue by hand, since any edit sends it
