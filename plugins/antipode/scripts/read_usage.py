@@ -55,15 +55,33 @@ def summarize(cache, now):
     }
 
 
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", default=cache_path())
     parser.add_argument("--now", type=int, default=None, help="for tests")
+    parser.add_argument("--wait", type=int, default=0,
+                        help="seconds to wait for a fresh cache (right after the status line is set)")
     args = parser.parse_args()
-    try:
-        with open(args.cache) as f:
-            cache = json.load(f)
-    except (OSError, ValueError):
+    # Claude Code reloads settings.json live: a new status line runs within seconds and fills the cache.
+    deadline = time.time() + max(0, args.wait)
+    while True:
+        cache = load(args.cache)
+        if cache is not None:
+            fresh = summarize(cache, args.now or int(time.time()))
+            if fresh is None or not fresh["stale"] or time.time() >= deadline:
+                break
+        elif time.time() >= deadline:
+            break
+        time.sleep(2)
+    if cache is None:
         print(json.dumps({"error": "no_cache"}))
         return 2
     result = summarize(cache, args.now or int(time.time()))

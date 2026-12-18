@@ -11,7 +11,11 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
 
 1. **Budget.** `PY ROOT/scripts/read_usage.py`. Show what's left of the week, time to reset, and the
    proposed ceiling. Let the user lower it ("20% max").
-   - `no_cache` or `stale`: ask them to send one message in any session, then retry once.
+   - `no_cache` or `stale`: run it again with `--wait 30` (the status line refreshes the cache by
+     itself within seconds). Still nothing: ask the user, with your question tool, what `/usage` shows
+     for the current week (options: under 25% used, 25-50%, 50-75%, over 75%; they can type the exact
+     number). Use that as `weekly_used_pct` (top of the range they chose), propose a ceiling of what's
+     left minus 5 points, skip the reset time, and in step 6 use $3 per percent. Never ask them to reload or start a new session.
    - `no_weekly_window`: this plan has no weekly limit visible to Claude Code (Team, Enterprise or
      API key). Say Antipode needs a Pro, Max or Ultra plan for now, and stop.
    - Ceiling 0 (5% or less left): say there isn't enough left to give safely this week, and stop.
@@ -32,7 +36,7 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    a last line "or say: pick for me". Wait for a number, "pick for me", or "more" to draw again.
    An empty list: say nothing fits right now, and that `/antipode:ask` on one of
    their own public repositories is the other way to use Antipode today.
-4. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.4 -->'`; if this
+4. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.6 -->'`; if this
    fails, show the error and stop). Wait up to 2 minutes for the bot's answer
    (`gh issue view <n> -R $C --json assignees,comments`): if the user is assigned, go on; otherwise tell
    them what the bot said (taken by someone else, account too new, already holding a request) and offer

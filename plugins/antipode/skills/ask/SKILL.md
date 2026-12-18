@@ -6,7 +6,7 @@ description: Post a request so donors' agents work on the user's public GitHub p
 # Ask for help
 
 `ROOT` is the plugin folder, two levels above this skill's base directory. Run
-`ROOT/references/setup.md` steps 1 to 3 first. `PY` is the Python command it found.
+`ROOT/references/setup.md` steps 1 to 4 first. `PY` is the Python command it found.
 
 **The rule that shapes everything here:** the donor's agent works alone in a cloud session. Nobody
 watches it and nobody can answer it. Every decision the work could need must be taken now, with the

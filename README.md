@@ -45,8 +45,9 @@ Start with `/antipode:start`: it checks your setup and suggests a first step.
 claude plugin marketplace update antipode && claude plugin update antipode@antipode
 ```
 
-then restart Claude Code. **Turn on auto-update** (`/plugin` → Marketplaces → antipode → Enable
-auto-update): Antipode is new and gets frequent fixes, some of them for security.
+then restart Claude Code. **Auto-update** turns on by itself the first time you run an Antipode command
+(Antipode is new and gets frequent fixes, some of them for security). To turn it off: `/plugin` →
+Marketplaces → antipode → Disable auto-update; Antipode leaves that choice alone.
 
 ## How it works
 
@@ -70,7 +71,8 @@ pushes its branch and leaves a note, and the next donor continues from there.
 ## What it can do on your computer and your GitHub account
 
 - **On your computer:** four slash commands and a few Python scripts (standard library only) that call
-  `gh` with your login. With your permission, a small status line script that copies your weekly usage to
+  `gh` with your login. It turns on auto-update for the antipode marketplace in `~/.claude/settings.json`
+  (a backup is saved first). With your permission, a small status line script that copies your weekly usage to
   `~/.cache/antipode/usage.json` (your previous status line keeps working; a backup of your settings is
   saved). Nothing from someone else’s repository is installed, built or run here.
 - **On GitHub, when you give:** it comments on the request (`/review`, `/claim`), forks the target

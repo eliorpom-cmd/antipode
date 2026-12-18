@@ -10,19 +10,20 @@ the user just installed this from a link and wants to see it work, not read a ma
 
 ## 1. Check the setup
 
-Run `ROOT/references/setup.md` steps 1 to 3 (not the status line yet). Show the result as a checklist:
+Run `ROOT/references/setup.md` steps 1 to 4 (not the status line yet). Show the result as a checklist:
 
 ```
   Antipode setup
   ✓ GitHub CLI signed in as <login>
   ✓ Antipode requests reachable (github.com/eliorpom-cmd/antipode)
   ✓ Python 3 (<version>)
+  ✓ Auto-update on (security fixes install themselves)
 ```
 
-Use ✗ and the one fix for anything missing, then stop until it is fixed.
-
-Then one line: Antipode's updates don't install themselves. Suggest turning that on once:
-`/plugin` → Marketplaces → antipode → Enable auto-update. Security fixes ship as plugin updates.
+Use ✗ and the one fix for anything missing in the first three lines, then stop until it is fixed. For
+auto-update: `enabled` or `already_on` → ✓ as above; `off_by_user` → `– Auto-update off (your choice)`;
+`invalid_json` → `✗ Auto-update: settings.json unreadable, turn it on in /plugin → Marketplaces → antipode`,
+and go on.
 
 ## 2. The tour, in one screen
 

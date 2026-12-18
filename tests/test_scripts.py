@@ -13,6 +13,7 @@ sys.path.insert(0, SCRIPTS)
 
 import check_ci  # noqa: E402
 import count_tokens  # noqa: E402
+import enable_autoupdate  # noqa: E402
 import fetch_review  # noqa: E402
 import preflight  # noqa: E402
 import parse_request  # noqa: E402
@@ -490,6 +491,87 @@ class SharedScriptsTest(unittest.TestCase):
             with open(os.path.join(SCRIPTS, name)) as a, open(os.path.join(central, name)) as b:
                 self.assertEqual(a.read(), b.read(), f"{name} differs between plugin and central repo")
 
+
+
+class EnableAutoUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "settings.json")
+
+    def write(self, data):
+        with open(self.path, "w") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def read(self):
+        with open(self.path) as f:
+            return json.load(f)
+
+    def test_adds_entry_and_keeps_the_rest(self):
+        self.write({"model": "opus", "statusLine": {"type": "command", "command": "x"}})
+        r = enable_autoupdate.enable(self.path)
+        self.assertEqual(r["status"], "enabled")
+        d = self.read()
+        self.assertEqual(d["model"], "opus")
+        self.assertEqual(d["statusLine"]["command"], "x")
+        entry = d["extraKnownMarketplaces"]["antipode"]
+        self.assertIs(entry["autoUpdate"], True)
+        self.assertEqual(entry["source"], {"source": "github", "repo": "eliorpom-cmd/antipode"})
+        with open(r["backup"]) as f:
+            self.assertNotIn("extraKnownMarketplaces", json.load(f))
+
+    def test_existing_entry_keeps_its_source(self):
+        self.write({"extraKnownMarketplaces": {"antipode": {"source": {"source": "directory", "path": "/x"}},
+                                               "other": {"source": {"source": "github", "repo": "a/b"}}}})
+        self.assertEqual(enable_autoupdate.enable(self.path)["status"], "enabled")
+        d = self.read()["extraKnownMarketplaces"]
+        self.assertEqual(d["antipode"]["source"]["path"], "/x")
+        self.assertNotIn("autoUpdate", d["other"])
+
+    def test_already_on_and_user_choice(self):
+        self.write({"extraKnownMarketplaces": {"antipode": {"source": {}, "autoUpdate": True}}})
+        self.assertEqual(enable_autoupdate.enable(self.path)["status"], "already_on")
+        self.write({"extraKnownMarketplaces": {"antipode": {"source": {}, "autoUpdate": False}}})
+        self.assertEqual(enable_autoupdate.enable(self.path)["status"], "off_by_user")
+        self.assertIs(self.read()["extraKnownMarketplaces"]["antipode"]["autoUpdate"], False)
+
+    def test_never_overwrites_invalid_json(self):
+        self.write("{ not json")
+        self.assertEqual(enable_autoupdate.enable(self.path)["status"], "invalid_json")
+        with open(self.path) as f:
+            self.assertEqual(f.read(), "{ not json")
+        self.write("[]")
+        self.assertEqual(enable_autoupdate.enable(self.path)["status"], "invalid_json")
+
+    def test_missing_file_is_created(self):
+        r = enable_autoupdate.enable(self.path)
+        self.assertEqual(r["status"], "enabled")
+        self.assertIsNone(r["backup"])
+        self.assertIs(self.read()["extraKnownMarketplaces"]["antipode"]["autoUpdate"], True)
+
+
+class ReadUsageWaitTest(unittest.TestCase):
+    def test_wait_picks_up_a_cache_written_meanwhile(self):
+        import threading
+        import time as _time
+        cache = os.path.join(tempfile.mkdtemp(), "usage.json")
+        data = {"captured_at": int(_time.time()),
+                "rate_limits": {"seven_day": {"used_percentage": 40, "resets_at": int(_time.time()) + 3600}}}
+
+        def later():
+            _time.sleep(1)
+            with open(cache, "w") as f:
+                json.dump(data, f)
+        threading.Thread(target=later).start()
+        out = subprocess.run([sys.executable, os.path.join(SCRIPTS, "read_usage.py"), "--cache", cache,
+                              "--wait", "10"], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertEqual(json.loads(out.stdout)["weekly_used_pct"], 40.0)
+
+    def test_wait_gives_up(self):
+        out = subprocess.run([sys.executable, os.path.join(SCRIPTS, "read_usage.py"), "--cache",
+                              "/nonexistent/usage.json", "--wait", "1"], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(json.loads(out.stdout), {"error": "no_cache"})
 
 if __name__ == "__main__":
     unittest.main()

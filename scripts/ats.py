@@ -38,6 +38,11 @@ COMMAND_WAIT_SECONDS = 300  # a waiting command is picked up again by the next h
 FORK_WAIT_TRIES, FORK_WAIT_SECONDS = 12, 5
 READ_RETRY_WAITS = (2, 5, 10)  # seconds before each new try of a read that GitHub's servers failed
 SERVER_ERROR_RE = re.compile(r"\bHTTP 50[234]\b")
+# GitHub refuses a call over its rate limits without doing it, so any call, a write too, can wait and
+# try again. The workflow token has 1,000 requests an hour for this repository; a rush of new requests
+# (a video, a launch) can use it up. Waits in seconds; a run may sleep up to 21 minutes in all.
+RATE_LIMIT_RE = re.compile(r"rate limit|HTTP 429", re.IGNORECASE)
+RATE_LIMIT_WAITS = (60, 300, 900)
 # The plugin signs every comment it posts with this line. Commands without it come from a plugin
 # older than 0.5.0, which may still start donor sessions with GitHub tools (fixed in 0.4.0). Before
 # 0.5.4, preflight can miss agent configuration that reviewers never saw.
@@ -613,13 +618,21 @@ def is_read(args):
     return tuple(args[:2]) in {("issue", "list"), ("issue", "view")}
 
 
-def run_gh(*args, input_text=None):
+def run_gh(*args, input_text=None, env=None):
     """One gh call. A read is tried again when GitHub answers 502, 503 or 504. A write never is:
-    GitHub may have done it before failing, and a second try could post a comment twice."""
-    waits = READ_RETRY_WAITS if is_read(args) else ()
-    for wait in (*waits, None):
-        result = subprocess.run(["gh", *args], input=input_text, capture_output=True, text=True)
-        if result.returncode == 0 or wait is None or not SERVER_ERROR_RE.search(result.stderr):
+    GitHub may have done it before failing, and a second try could post a comment twice.
+    Any call is tried again after a rate-limit refusal, which GitHub answers without doing anything."""
+    server_waits = list(READ_RETRY_WAITS) if is_read(args) else []
+    rate_waits = list(RATE_LIMIT_WAITS)
+    while True:
+        result = subprocess.run(["gh", *args], input=input_text, capture_output=True, text=True, env=env)
+        if result.returncode == 0:
+            return result
+        if RATE_LIMIT_RE.search(result.stderr + result.stdout) and rate_waits:
+            wait = rate_waits.pop(0)
+        elif SERVER_ERROR_RE.search(result.stderr) and server_waits:
+            wait = server_waits.pop(0)
+        else:
             return result
         print(f"gh {' '.join(args[:2])}: {result.stderr.strip()}; trying again in {wait} s", file=sys.stderr)
         time.sleep(wait)
@@ -1246,8 +1259,7 @@ def bot_gh(*args, input_text=None, parse_json=True):
     token = os.environ.get("ANTIPODE_BOT_TOKEN")
     if not token:
         raise RuntimeError("ANTIPODE_BOT_TOKEN is not set")
-    result = subprocess.run(["gh", *args], input=input_text, capture_output=True, text=True,
-                            env={**os.environ, "GH_TOKEN": token})
+    result = run_gh(*args, input_text=input_text, env={**os.environ, "GH_TOKEN": token})
     if result.returncode != 0:
         # `gh api` prints the API's error body on stdout: keep its message and errors, or a 422
         # only says "Validation Failed" and nobody can tell why.

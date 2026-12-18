@@ -558,10 +558,35 @@ class ReadRetryTest(unittest.TestCase):
         self.assertEqual(tries, 4)
 
     def test_other_errors_fail_at_once(self):
-        for stderr in ("gh: Not Found (HTTP 404)", "gh: API rate limit exceeded (HTTP 403)"):
+        for stderr in ("gh: Not Found (HTTP 404)", "gh: Resource not accessible by integration (HTTP 403)"):
             result, tries, sleeps = self.run_with([stderr], lambda: ats.gh_json("api", "repos/o/r"))
             self.assertIsInstance(result, RuntimeError)
             self.assertEqual((tries, sleeps), (1, []))
+
+    def test_rate_limit_waits_then_tries_again(self):
+        """A rush of requests (a video) can use up the workflow token's 1,000 calls an hour."""
+        errors = ["gh: API rate limit exceeded for installation ID 1. (HTTP 403)",
+                  "gh: You have exceeded a secondary rate limit. (HTTP 403)"]
+        self.assertEqual(self.run_with(errors, lambda: ats.gh_json(*self.LIST)), ([], 3, [60, 300]))
+
+    def test_rate_limited_write_is_tried_again(self):
+        """GitHub refuses a rate-limited call without doing it: a second try can't post twice."""
+        write = lambda: ats.gh("issue", "close", "1", "-R", "o/r")
+        _, tries, sleeps = self.run_with(["gh: (HTTP 429)"], write)
+        self.assertEqual((tries, sleeps), (2, [60]))
+
+    def test_rate_limit_gives_up_after_the_last_wait(self):
+        result, tries, sleeps = self.run_with(["gh: API rate limit exceeded (HTTP 403)"] * 5,
+                                              lambda: ats.gh_json(*self.LIST))
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual((tries, sleeps), (4, [60, 300, 900]))
+
+    def test_bot_waits_on_its_own_rate_limit(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ANTIPODE_BOT_TOKEN": "t"}):
+            post = lambda: ats.bot_gh("api", "-X", "POST", "repos/o/r/pulls", "-f", "title=x")
+            _, tries, sleeps = self.run_with(["gh: You have exceeded a secondary rate limit (HTTP 403)"], post)
+        self.assertEqual((tries, sleeps), (2, [60]))
 
     def test_optional_read_is_tried_again_too(self):
         """check=False reads an error as "nothing there": a 504 must not look like that."""

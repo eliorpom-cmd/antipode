@@ -15,6 +15,10 @@ Install and rules: see the [repository README](../../README.md).
 
 ## What it installs
 
+The first Antipode command turns on auto-update for the antipode marketplace (`scripts/enable_autoupdate.py`
+sets `autoUpdate` on its `extraKnownMarketplaces` entry in `~/.claude/settings.json`, after a backup). If you
+turned it off yourself, it stays off.
+
 With your permission, `give` sets a small status line script (`scripts/usage_statusline.sh`). Claude Code only
 shows your weekly limit to status lines, so the script copies it to `~/.cache/antipode/usage.json`.
 Your previous status line keeps working.
@@ -24,6 +28,7 @@ Your previous status line keeps working.
 | Script | Does |
 |---|---|
 | `read_usage.py` | reads the cached weekly limit and proposes a ceiling (what’s left minus 5 %) |
+| `enable_autoupdate.py` | turns on auto-update for the antipode marketplace, unless you turned it off |
 | `shortlist.py` | draws the 5 requests: relays first, then clear requests from recent donors |
 | `parse_request.py` | reads a request issue and lists what’s missing |
 | `count_tokens.py` | counts the tokens a session used, from its own logs |

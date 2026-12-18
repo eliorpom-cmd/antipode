@@ -6,5 +6,5 @@ description: Review up to 2 Antipode requests waiting to be listed (security, po
 # Review pending requests
 
 `ROOT` is the plugin folder, two levels above this skill's base directory. Run
-`ROOT/references/setup.md` steps 1 to 3, then follow `ROOT/references/review.md`.
+`ROOT/references/setup.md` steps 1 to 4, then follow `ROOT/references/review.md`.
 If nothing is waiting, say so in one line and stop.
