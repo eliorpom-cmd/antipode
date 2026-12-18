@@ -24,7 +24,12 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
    - `no_weekly_window`: this plan has no weekly limit visible to Claude Code (Team, Enterprise or
      API key). Say Antipode needs a Pro, Max or Ultra plan for now, and stop.
    - Ceiling 0 (5% or less left): say there isn't enough left to give safely this week, and stop.
-2. **Shared work.** Tell the user in one line that giving starts with reviewing up to 2 requests waiting
+2. **Shared work.** First count what can be taken now:
+   `gh issue list -R $C --state open --label open --json number --jq length`, plus the same with
+   `--label relay`. Under 3 in all: say so before any review, in one line, with the number (for
+   example "only 1 request is ready to take right now; the others are still waiting for review"), and ask
+   with your question tool: review anyway (it helps list them, and they may be ready later today) or
+   stop here. Then tell the user in one line that giving starts with reviewing up to 2 requests waiting
    to be listed, which keeps every donor safe and costs a few minutes of their limit. Follow
    `ROOT/references/review.md`. Skip it if the cap is under 10%.
 3. **Shortlist.**
@@ -51,7 +56,7 @@ description: Give leftover Claude Code limit to someone's public project. Shows 
      and install the Claude GitHub app when it asks, then go on.
    Wait for them to say it's done. (If the push is refused anyway, the bot frees the request after 45
    minutes and says why.)
-5. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.7 -->'`; if this
+5. **Claim.** Comment `/claim` on the issue (`gh issue comment <n> -R $C --body $'/claim\n<!-- antipode-plugin 0.5.8 -->'`; if this
    fails, show the error and stop). Wait up to 2 minutes for the bot's answer
    (`gh issue view <n> -R $C --json assignees,comments`): if the user is assigned, go on; otherwise tell
    them what the bot said (taken by someone else, account too new, already holding a request) and offer

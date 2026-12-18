@@ -5,6 +5,11 @@ What changed in the Antipode plugin, newest first. Each version also has a
 releases to be told when one ships. Auto-update installs new versions by itself (on since 0.5.5); to
 update by hand, see [SECURITY.md](SECURITY.md#update-your-plugin).
 
+## 0.5.8 (2026-12-18)
+
+- The `/antipode:start` checklist and tour are shown in your language too.
+- `give` tells you before the review when fewer than 3 requests are ready to take, so you can stop there.
+
 ## 0.5.7 (2026-12-18)
 
 - No GitHub CLI? Antipode offers to install it and signs you in through the browser, without leaving the chat.

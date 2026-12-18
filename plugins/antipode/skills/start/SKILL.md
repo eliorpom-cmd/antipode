@@ -10,7 +10,8 @@ the user just installed this from a link and wants to see it work, not read a ma
 
 ## 1. Check the setup
 
-Run `ROOT/references/setup.md` steps 1 to 4 (not the status line yet). Show the result as a checklist:
+Run `ROOT/references/setup.md` steps 1 to 4 (not the status line yet). Show the result as a checklist,
+in the user's language like everything else (see Language in setup.md):
 
 ```
   Antipode setup
@@ -27,7 +28,8 @@ and go on.
 
 ## 2. The tour, in one screen
 
-Show exactly this block (fill `<login>`), then nothing else in that message but step 3's question:
+Show this block (fill `<login>`), translated into the user's language: keep its layout, the commands
+and the name ANTIPODE as they are. Then nothing else in that message but step 3's question:
 
 ```
   ◯  ANTIPODE  ·  your unused Claude Code limit, put to work
