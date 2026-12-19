@@ -15,6 +15,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,8 +51,29 @@ def api_url(comment_url):
     return f"https://api.github.com/repos/{m.group(1)}/issues/comments/{m.group(2)}" if m else None
 
 
+def gh_path():
+    """gh's full path. Right after `winget install`, Claude Code's PATH doesn't have it yet."""
+    found = shutil.which("gh")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"), os.environ.get("LOCALAPPDATA")):
+        for sub in (("GitHub CLI",), ("Programs", "GitHub CLI")):
+            path = os.path.join(base or "", *sub, "gh.exe")
+            if base and os.path.isfile(path):
+                return path
+    return "gh"
+
+
+def use_utf8():
+    """Windows consoles default to a legacy code page (cp1252), which can't hold an emoji or an
+    arrow from a request: read and write UTF-8, like gh does. Python 3.15 does this by itself."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def gh_json(*args):
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    result = subprocess.run([gh_path(), *args], capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         return None
     try:
@@ -179,7 +201,7 @@ def fail(reason):
 
 def fill_prompt(values):
     here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "..", "references", "donor-prompt.md")) as f:
+    with open(os.path.join(here, "..", "references", "donor-prompt.md"), encoding="utf-8") as f:
         text = f.read()
     template = text.split("```", 2)[1].strip("\n")
     for key, value in values.items():
@@ -188,6 +210,7 @@ def fill_prompt(values):
 
 
 def main():
+    use_utf8()
     parser = argparse.ArgumentParser()
     parser.add_argument("--issue", type=int, required=True)
     parser.add_argument("--donor", required=True)
@@ -271,7 +294,7 @@ def main():
                        f"the branch already holds their work. ") if relay_branch else "",
     })
     prompt_file = os.path.join(out, "prompt.txt")
-    with open(prompt_file, "w") as f:
+    with open(prompt_file, "w", encoding="utf-8") as f:
         f.write(prompt)
     print(json.dumps({"ok": True, "issue": args.issue, "target": target, "base": base, "sha": sha,
                       "fork": fork, "model": alias, "effort": effort, "relay_branch": relay_branch,

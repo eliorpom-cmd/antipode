@@ -149,6 +149,15 @@ def problems(request):
     return issues
 
 
+def use_utf8():
+    """Windows consoles default to a legacy code page (cp1252), which can't hold an emoji or an
+    arrow from a request: read and write UTF-8, like gh does. Python 3.15 does this by itself."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 if __name__ == "__main__":
+    use_utf8()
     parsed = parse(sys.stdin.read())
     print(json.dumps({"request": parsed, "problems": problems(parsed)}, indent=2))

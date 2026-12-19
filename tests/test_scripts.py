@@ -264,6 +264,57 @@ class StatuslineTest(unittest.TestCase):
             self.assertEqual(out.strip(), "previous")
 
 
+class WindowsTest(unittest.TestCase):
+    """19/12: a Windows console uses cp1252, and `python3` there may be the Microsoft Store placeholder."""
+
+    def run_cp1252(self, script, args, stdin):
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        return subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *args], input=stdin.encode("utf-8"),
+                              capture_output=True, env=env)
+
+    def test_shortlist_prints_emoji_titles_and_reads_utf16(self):
+        issue = {"number": 1, "title": "[request] Dark mode 🌙 → settings", "body": body(), "createdAt": "2026-12-01T00:00:00Z",
+                 "labels": [{"name": "open"}], "author": {"login": "alice"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "issues.json")
+            with open(path, "w", encoding="utf-16") as f:  # what a PowerShell 5 redirect writes
+                json.dump([issue], f, ensure_ascii=False)
+            out = self.run_cp1252("shortlist.py", ["--issues", path, "--donor", "bob", "--agent", "claude",
+                                                   "--ceiling", "20"], "")
+        self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8", "replace"))
+        self.assertIn("🌙", json.loads(out.stdout.decode("utf-8"))[0]["title"])
+
+    def test_parse_request_reads_any_character(self):
+        out = self.run_cp1252("parse_request.py", [], body().replace("A tiny habit tracker.", "Ápp 😁 → ✓"))
+        self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8", "replace"))
+        self.assertEqual(json.loads(out.stdout.decode("utf-8"))["request"]["pitch"], "Ápp 😁 → ✓")
+
+    def test_file_names_windows_cant_store(self):
+        for name in ("repo/aux.js", "repo/CON", "repo/a:b.txt", "repo/dir./x", "repo/what?.md"):
+            self.assertTrue(fetch_review.windows_unsafe(name), name)
+        for name in ("repo/auxiliary.js", "repo/src/main.rs", "repo/.github/workflows/ci.yml"):
+            self.assertFalse(fetch_review.windows_unsafe(name), name)
+
+    def test_gh_path_falls_back_to_the_name(self):
+        self.assertTrue(fetch_review.gh_path().endswith(("gh", "gh.exe")))
+        self.assertEqual(fetch_review.gh_path(), preflight.gh_path())
+
+    def test_statusline_skips_a_python_that_doesnt_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            with open(os.path.join(bin_dir, "python3"), "w") as f:
+                f.write("#!/bin/sh\necho 'Python was not found; run without arguments to install' >&2\nexit 9009\n")
+            os.chmod(os.path.join(bin_dir, "python3"), 0o755)
+            os.symlink(sys.executable, os.path.join(bin_dir, "python"))
+            env = dict(os.environ, XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp, PATH=bin_dir + ":/usr/bin:/bin")
+            payload = {"model": {"display_name": "Opus"}, "rate_limits": {"seven_day": {"used_percentage": 12, "resets_at": NOW}}}
+            out = subprocess.run(["sh", os.path.join(SCRIPTS, "usage_statusline.sh")], input=json.dumps(payload),
+                                 capture_output=True, text=True, env=env, check=True).stdout
+            self.assertEqual(out.strip(), "Opus · week 12%")
+            self.assertTrue(os.path.exists(os.path.join(tmp, "antipode", "usage.json")))
+
+
 class CountTokensTest(unittest.TestCase):
     def write(self, folder, name, records):
         path = os.path.join(folder, name)
@@ -447,6 +498,60 @@ class LaunchSafetyTest(unittest.TestCase):
         comments = [{"author": {"login": "antipode-bot"}, "body": '<!-- ats:record {"event":"claim"} -->'}]
         self.assertEqual([r for r, _ in preflight.bot_records(comments)], [{"event": "claim"}])
         self.assertEqual(fetch_review.records(comments), [{"event": "claim"}])
+
+
+class ReviewQueueTest(unittest.TestCase):
+    """19/12: reviews are spread, so 100 new requests don't all wait behind the 2 oldest."""
+    SHA = "a" * 40
+
+    def issue(self, number, reviews=(), author="req", body="text"):
+        bot = lambda rec: {"author": {"login": "antipode-bot"},
+                           "body": "x\n\n<!-- ats:record " + json.dumps(rec) + " -->"}
+        comments = [bot({"event": "scan_ok", "repo": "req/app", "sha": self.SHA,
+                         "body_hash": fetch_review.body_hash(body)})]
+        comments += [bot({"event": "review", "by": by, "sha": self.SHA, "verdict": v}) for by, v in reviews]
+        return {"number": number, "title": f"#{number}", "body": body, "author": {"login": author},
+                "labels": [{"name": "review"}], "comments": comments,
+                "createdAt": f"2026-12-{number:02d}T00:00:00Z"}
+
+    def numbers(self, user, issues, trusted=frozenset({"elior"}), limit=2):
+        return [e["number"] for e in fetch_review.queue(user, limit, issues=issues, trusted=set(trusted))]
+
+    def test_untrusted_donor_skips_requests_waiting_for_a_trusted_reviewer(self):
+        issues = [self.issue(1, [("ann", "ok")]), self.issue(2, [("bob", "ok"), ("cid", "ok")]),
+                  self.issue(3), self.issue(4)]
+        self.assertEqual(self.numbers("dan", issues), [3, 4])
+
+    def test_one_missing_approval_after_a_trusted_one_comes_first(self):
+        issues = [self.issue(1), self.issue(2, [("elior", "ok")])]
+        self.assertEqual(self.numbers("dan", issues), [2, 1])
+
+    def test_trusted_reviewer_sees_first_what_their_approval_lists(self):
+        issues = [self.issue(1), self.issue(2, [("ann", "ok")]), self.issue(3, [("bob", "ok"), ("cid", "ok")])]
+        self.assertEqual(self.numbers("elior", issues, limit=10), [2, 3, 1])
+
+    def test_skips_own_reviews_own_requests_and_edited_bodies(self):
+        edited = self.issue(3)
+        edited["body"] = "changed"
+        issues = [self.issue(1, [("dan", "refuse")]), self.issue(2, author="dan"), edited, self.issue(4)]
+        self.assertEqual(self.numbers("dan", issues), [4])
+
+    def test_issue_with_100_comments_is_read_again_in_full(self):
+        listed = {"number": 7, "comments": [{"body": str(i)} for i in range(100)]}
+        calls = []
+        real = fetch_review.gh_json
+        fetch_review.gh_json = lambda *a: calls.append(a) or {"comments": [{"body": "all"}] * 150}
+        try:
+            self.assertEqual(len(fetch_review.full_comments(listed)), 150)
+            self.assertEqual(len(fetch_review.full_comments({"number": 8, "comments": [{}] * 99})), 99)
+        finally:
+            fetch_review.gh_json = real
+        self.assertEqual(len(calls), 1)
+
+    def test_limit_is_capped(self):
+        issues = [self.issue(n) for n in range(1, 15)]
+        self.assertEqual(len(self.numbers("dan", issues, limit=50)), fetch_review.QUEUE_MAX)
+        self.assertEqual(len(self.numbers("dan", issues, limit=0)), 1)
 
 
 class CheckCiTest(unittest.TestCase):

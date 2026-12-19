@@ -5,6 +5,23 @@ What changed in the Antipode plugin, newest first. Each version also has a
 releases to be told when one ships. Auto-update installs new versions by itself (on since 0.5.5); to
 update by hand, see [SECURITY.md](SECURITY.md#update-your-plugin).
 
+## 0.5.9 (2026-12-19)
+
+- `give` first checks whether any request is ready to take or waiting for review. When there is none,
+  it says so before setting up anything or asking for a cap.
+- Reviews are spread across waiting requests: your review goes where it moves a request forward,
+  instead of every donor reviewing the same two oldest ones. Trusted reviewers can review up to 10 at once.
+- Windows: the scripts read and write UTF-8, so an emoji or an arrow in a request no longer stops
+  `give` or a review; they find `gh` right after it was installed; the usage status line skips the
+  Microsoft Store's placeholder `python3`; a repository with file names Windows can't store is left
+  to another reviewer with a clear reason.
+- `give` waits up to 12 minutes for the bot's answer to `/claim` when GitHub is busy, instead of
+  moving on after 2. Bot: fewer GitHub calls per command (one edit for labels and assignees).
+- No Python? Antipode offers to install it (winget on Windows, Homebrew on macOS).
+- A GitHub account under 30 days old can prepare its request now: it is saved on your computer and
+  posted by `/antipode:ask` once the account is old enough.
+- The first tour, run right after the install, finds the installed scripts.
+
 ## 0.5.8 (2026-12-18)
 
 - The `/antipode:start` checklist and tour are shown in your language too.

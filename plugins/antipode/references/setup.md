@@ -1,6 +1,10 @@
 # Setup (first run only)
 
-`ROOT` below is the plugin folder: two levels above the skill's base directory.
+`ROOT` below is the plugin folder: two levels above the skill's base directory. Right after the
+install, before `/reload-plugins`, a skill may be followed from the repository instead: ROOT is then
+the `installPath` of `antipode@antipode` in `~/.claude/plugins/installed_plugins.json`. Run the scripts
+from there, never from a download of the repository.
+`~/.claude` here means `$CLAUDE_CONFIG_DIR` when that variable is set.
 The requests live in the public repository `eliorpom-cmd/antipode` (its issues). Write that name in
 full in every command (`-R eliorpom-cmd/antipode`), never through a shell variable.
 Everything uses the user's own `gh` login and their own subscription. Never ask for, read or
@@ -14,7 +18,7 @@ user's answers into it), comments, commit messages, branch names and pull reques
 what will be posted in their language first when they need to check it, then post the English text.
 
 **Every comment you post** on `eliorpom-cmd/antipode` (`/claim`, `/review`, `/release`) ends with this
-line, on its own line: `<!-- antipode-plugin 0.5.8 -->`. The bot reads it to know the plugin is up to date; it is
+line, on its own line: `<!-- antipode-plugin 0.5.9 -->`. The bot reads it to know the plugin is up to date; it is
 invisible on GitHub. Use `--body-file` (or a body with a real line break) so the line stays separate.
 
 1. `gh auth status` must succeed. Many people arrive without the GitHub CLI: set it up with them
@@ -31,14 +35,21 @@ invisible on GitHub. Use `--body-file` (or a body with a real line break) so the
      Never ask for a token or a password in the chat.
    Then `gh api user --jq .created_at` gives the account's age. The bot refuses requests from
    accounts younger than 30 days, and reviews and claims from accounts younger than 90 days. Say it
-   before any work, with the date the account gets there: in `ask` under 30 days, and in `give` or
-   `review` under 90 days, stop there (nothing would be accepted); in `start`, show it in the
-   checklist and suggest only what the account can already do.
+   before any work, with the date the account gets there. In `give` or `review` under 90 days, stop
+   there (nothing would be accepted). In `ask` under 30 days, offer to prepare the request now so it
+   is ready on that date: sections 1 to 5 of `ask`, but section 5 saves the checked file as
+   `~/.cache/antipode/requests/<owner>-<name>.md` instead of posting it (outside the repository, so it
+   is never committed); then say to run `/antipode:ask` in that repository on that date to post it. In `start`, show it in the checklist
+   and suggest only what the account can already do; under 30 days, that is preparing a request.
 2. `gh api repos/eliorpom-cmd/antipode --silent` must succeed. If it fails, show the error in one
    line (GitHub unreachable, or a token without access to public repositories) and stop.
 3. Python: try `python3 --version`, then `python --version`, then `py -3 --version` (Windows). The
-   first that prints Python 3.9 or later is `PY`; use it for every script. None: give
-   https://www.python.org/downloads/ and stop.
+   first that prints Python 3.9 or later is `PY`; use it for every script. None: say in one line that
+   Antipode's scripts need it, and offer to install it. With a yes: Windows
+   `winget install --id Python.Python.3.13 -e` (this session doesn't see it yet: use the full path
+   `"$LOCALAPPDATA/Programs/Python/Python313/python.exe"` as `PY`); macOS with Homebrew
+   `brew install python`; anything else, or a failed install: give https://www.python.org/downloads/
+   and stop.
 4. Auto-update: `PY ROOT/scripts/enable_autoupdate.py`. Third-party plugins don't update themselves
    by default, and security fixes ship as plugin updates, so this turns it on for the antipode
    marketplace (`autoUpdate` on its `extraKnownMarketplaces` entry in `~/.claude/settings.json`, after

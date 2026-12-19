@@ -118,7 +118,24 @@ def draw(issues, stats, donor, agent, ceiling, now, rng):
     return picked
 
 
+def use_utf8():
+    """Windows consoles default to a legacy code page (cp1252), which can't hold an emoji or an
+    arrow from a request: read and write UTF-8, like gh does. Python 3.15 does this by itself."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
+def load_json(path):
+    """JSON from a file or stdin, as bytes: json finds UTF-8, UTF-16 or UTF-32 by itself."""
+    if path == "-":
+        return json.loads(sys.stdin.buffer.read())
+    with open(path, "rb") as f:
+        return json.loads(f.read())
+
+
 def main():
+    use_utf8()
     parser = argparse.ArgumentParser()
     parser.add_argument("--issues", required=True, help="gh issue list JSON file, or - for stdin")
     parser.add_argument("--stats", help="stats.json of the central repo")
@@ -130,16 +147,14 @@ def main():
     args = parser.parse_args()
     # gh failures leave empty or error files: treat them as "nothing to show", not a crash.
     try:
-        source = sys.stdin if args.issues == "-" else open(args.issues)
-        issues = json.load(source)
+        issues = load_json(args.issues)
     except (OSError, ValueError):
         issues = []
     if not isinstance(issues, list):
         issues = []
     stats = {}
     try:
-        with open(args.stats) as f:
-            stats = json.load(f) if args.stats else {}
+        stats = load_json(args.stats) if args.stats else {}
     except (OSError, ValueError, TypeError):
         stats = {}
     if args.ceiling <= 0:

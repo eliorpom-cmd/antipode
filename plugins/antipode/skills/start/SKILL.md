@@ -5,7 +5,8 @@ description: First-run tour of Antipode. Checks the setup, explains how giving a
 
 # Antipode: first run
 
-`ROOT` is the plugin folder, two levels above this skill's base directory. Keep every message short:
+`ROOT` is the plugin folder, two levels above this skill's base directory (followed from the
+repository right after the install: see ROOT in `references/setup.md`). Keep every message short:
 the user just installed this from a link and wants to see it work, not read a manual.
 
 ## 1. Check the setup

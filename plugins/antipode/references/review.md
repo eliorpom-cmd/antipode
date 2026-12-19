@@ -7,8 +7,10 @@ safe. Reviews count from GitHub accounts older than 90 days.
 `PY` is the Python command from setup (`python3`, or `python` / `py -3` on Windows).
 
 1. **Queue.** `PY ROOT/scripts/fetch_review.py queue --user "$(gh api user --jq .login)"`
-   lists up to 2 requests you can review now, with the repository and commit taken from the bot's
-   scan record. An empty list: say "Nothing waiting for review" and go on.
+   lists up to 2 requests your review moves forward now, with the repository and commit taken from
+   the bot's scan record. It skips requests that only wait for a trusted reviewer when the user isn't
+   one. If the user asks to review more (a trusted reviewer clearing a long queue), add `--limit <n>`,
+   at most 10. An empty list: say "Nothing waiting for a review from you" and go on.
 2. **Download without running anything.** For each: `PY ROOT/scripts/fetch_review.py fetch --issue <n>`.
    It prints the folder. Never install, build, run or test anything from it. If it fails, skip that
    request and say why; post nothing.

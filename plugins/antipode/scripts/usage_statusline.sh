@@ -13,10 +13,18 @@ NEXT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/antipode/next_statusline"
 mkdir -p "$CACHE_DIR"
 
 input=$(cat)
-PY=$(command -v python3 || command -v python)
+# The first Python that really runs: on Windows, `python3` is often the Microsoft Store's placeholder,
+# which only prints an install hint.
+PY=""
+for candidate in python3 python py; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
+    PY=$candidate
+    break
+  fi
+done
 
 # Keep only rate_limits plus a timestamp; ignore sessions where the field is absent.
-printf '%s' "$input" | "$PY" -c '
+[ -n "$PY" ] && printf '%s' "$input" | "$PY" -c '
 import json, sys, time, os
 try:
     data = json.load(sys.stdin)
@@ -35,7 +43,7 @@ os.replace(tmp, path)
 # Never chain to itself (a second install would loop forever).
 if [ -s "$NEXT_FILE" ] && ! grep -qE "usage_statusline|antipode/statusline" "$NEXT_FILE"; then
   printf '%s' "$input" | sh -c "$(cat "$NEXT_FILE")"
-else
+elif [ -n "$PY" ]; then
   printf '%s' "$input" | "$PY" -c '
 import json, sys
 d = json.load(sys.stdin)

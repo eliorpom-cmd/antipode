@@ -65,6 +65,76 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(ats.records([forged]), [])
 
 
+class FullIssueTest(unittest.TestCase):
+    """19/12: `gh issue list` returns 100 comments per issue at most; the newest records were lost."""
+
+    def test_reloads_only_issues_at_the_cap(self):
+        from unittest import mock
+        whole = {"number": 5, "comments": [{}] * 230}
+        with mock.patch.object(ats, "load_issue", return_value=whole) as load:
+            self.assertIs(ats.full_issue({"number": 5, "comments": [{}] * 100}), whole)
+            short = {"number": 6, "comments": [{}] * 99}
+            self.assertIs(ats.full_issue(short), short)
+        load.assert_called_once_with(5)
+
+    def test_sweep_reads_the_newest_claim(self):
+        from unittest import mock
+        now = 1_790_000_000
+        old = {"author": {"login": "antipode-bot"},
+               "body": "x\n\n<!-- ats:record " + json.dumps({"event": "claim", "donor": "a", "at": now - 9 * 3600}) + " -->"}
+        new = dict(old, body=old["body"].replace(str(now - 9 * 3600), str(now - 600)).replace('"a"', '"b"'))
+        listed = {"number": 5, "labels": [{"name": "claimed"}], "createdAt": "2026-12-01T00:00:00Z",
+                  "comments": [old] + [{"author": {"login": "x"}, "body": "hi", "url": f"u#issuecomment-{i}"}
+                                           for i in range(99)]}
+        whole = dict(listed, comments=listed["comments"] + [new])
+        with mock.patch.object(ats, "load_issue", return_value=whole):
+            issue = ats.full_issue(listed)
+        self.assertEqual(ats.sweep_plan(issue, ats.records(issue["comments"]), now), [])
+        self.assertEqual(ats.sweep_plan(listed, ats.records(listed["comments"]), now), [("free_claim", "a")])
+
+
+class ApplyPlanCallsTest(unittest.TestCase):
+    """19/12: under a video's traffic the workflow token (1,000 GraphQL points an hour) runs out first."""
+
+    def run_plan(self, plan, fail_first=False):
+        from unittest import mock
+        calls = []
+
+        def fake_gh(*args, check=True, **kwargs):
+            calls.append(args)
+            if fail_first and len(calls) == 1:
+                raise RuntimeError("could not resolve")
+            return ""
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}), \
+                mock.patch.object(ats, "comment_as_bot"), mock.patch.object(ats, "gh", side_effect=fake_gh):
+            ats.apply_plan(3, plan)
+        return calls
+
+    def test_labels_and_assignees_in_one_edit(self):
+        calls = self.run_plan(ats.empty_plan(add=["claimed"], remove=["open"], assign=["bob"], reply="r"))
+        self.assertEqual(calls, [("issue", "edit", "3", "-R", "o/r", "--add-label", "claimed",
+                                  "--remove-label", "open", "--add-assignee", "bob")])
+
+    def test_a_refused_assignee_never_holds_back_the_labels(self):
+        calls = self.run_plan(ats.empty_plan(add=["open"], remove=["claimed"], unassign=["bob"]), fail_first=True)
+        self.assertEqual(calls[1:], [("issue", "edit", "3", "-R", "o/r", "--add-label", "open", "--remove-label", "claimed"),
+                                     ("issue", "edit", "3", "-R", "o/r", "--remove-assignee", "bob")])
+
+    def test_one_command_reads_the_issue_twice(self):
+        from unittest import mock
+        claim = {"author": {"login": "bob"}, "body": "/claim", "url": "u#issuecomment-1", "createdAt": "2099-01-01T00:00:00Z"}
+        issue = {"number": 3, "labels": [{"name": "open"}], "assignees": [], "author": {"login": "amy"},
+                 "body": "", "comments": [claim], "title": "[request] x"}
+        answered = dict(issue, comments=[claim, {"author": {"login": ats.BOT},
+                                                 "body": ats.record_comment("ok", {"event": "claim", "cid": "1"})}])
+        with mock.patch.object(ats, "load_issue", side_effect=[issue, answered]) as load, \
+                mock.patch.object(ats, "repair_labels"), mock.patch.object(ats, "command_context", return_value={"request": {}}), \
+                mock.patch.object(ats, "handle_command", return_value=ats.empty_plan(reply="done")), \
+                mock.patch.object(ats, "apply_plan"), mock.patch.object(ats, "stale_claim", return_value=False):
+            ats.cmd_command(type("A", (), {"issue": 3})())
+        self.assertEqual(load.call_count, 2)
+
+
 class SweepTest(unittest.TestCase):
     def issue(self, labels, age_days=1):
         created = ats.datetime.fromtimestamp(NOW - age_days * 86400, ats.timezone.utc).isoformat()

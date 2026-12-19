@@ -14,6 +14,11 @@ user, and written into the request. A request that leaves a choice open wastes s
 
 ## 1. Check the repository
 
+A request prepared earlier, while the account was too young, waits in
+`~/.cache/antipode/requests/<owner>-<name>.md`: offer to start from it. Run sections 1 and 2 again (the
+code may have changed since), update the plan and decisions with the user if needed, then post it
+(section 5) and delete the file.
+
 `gh repo view --json nameWithOwner,visibility,owner,isFork` and `gh api user --jq .login`.
 - Not PUBLIC: say other people's agents can only reach public code. Offer, with your question tool,
   to make it public or to stop. Before they choose, check what would become visible, history included:

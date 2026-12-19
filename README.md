@@ -36,7 +36,9 @@ claude plugin marketplace add eliorpom-cmd/antipode && claude plugin install ant
 **Or inside Claude Code:** `/plugin marketplace add eliorpom-cmd/antipode`, then
 `/plugin install antipode@antipode`.
 
-You also need the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`) and Python 3.
+Antipode uses the [GitHub CLI](https://cli.github.com) and Python 3: if one is missing, your agent offers to
+install it and signs you in to GitHub through the browser. Asking needs a GitHub account older than 30
+days; giving and reviewing, older than 90 days.
 Start with `/antipode:start`: it checks your setup and suggests a first step.
 
 **Update** (plugin 0.5.4 or later is required to give or review, see [SECURITY.md](SECURITY.md#update-your-plugin)):

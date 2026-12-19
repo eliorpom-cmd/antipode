@@ -659,6 +659,17 @@ def load_issue(number):
                    "--json", "number,title,body,labels,assignees,author,createdAt,comments")
 
 
+LIST_COMMENTS_CAP = 100  # `gh issue list` returns at most this many comments per issue (`gh issue view`: all)
+
+
+def full_issue(issue):
+    """The issue with every comment. A list stops at 100 comments per issue: past that, the newest
+    records were missing, and the sweep would free a live claim read from an old one."""
+    if len(issue.get("comments") or []) < LIST_COMMENTS_CAP:
+        return issue
+    return load_issue(issue["number"])
+
+
 def comment_as_bot(number, body):
     if os.environ.get("ANTIPODE_BOT_TOKEN"):
         bot_gh("issue", "comment", str(number), "-R", repo(), "--body-file", "-", input_text=body,
@@ -671,17 +682,24 @@ def apply_plan(number, plan):
     if plan["reply"]:
         # The record names the label changes, so a run that crashes after the comment is repaired later.
         comment_as_bot(number, with_label_changes(plan["reply"], plan["add"], plan["remove"]))
-    if plan["add"] or plan["remove"]:
-        args = ["issue", "edit", str(number), "-R", repo()]
-        for name in plan["add"]:
-            args += ["--add-label", name]
-        for name in plan["remove"]:
-            args += ["--remove-label", name]
-        gh(*args, check=False)  # removing an absent label is not an error worth failing on
-    for login in plan["assign"]:
-        gh("issue", "edit", str(number), "-R", repo(), "--add-assignee", login, check=False)
-    for login in plan["unassign"]:
-        gh("issue", "edit", str(number), "-R", repo(), "--remove-assignee", login, check=False)
+    # One edit for labels and assignees: each `gh issue edit` reads the issue and the repository's
+    # labels before changing anything, and the workflow token has 1,000 GraphQL points an hour.
+    labels = [arg for name in plan["add"] for arg in ("--add-label", name)]
+    labels += [arg for name in plan["remove"] for arg in ("--remove-label", name)]
+    people = [arg for login in plan["assign"] for arg in ("--add-assignee", login)]
+    people += [arg for login in plan["unassign"] for arg in ("--remove-assignee", login)]
+    base = ["issue", "edit", str(number), "-R", repo()]
+    if labels or people:
+        try:
+            gh(*base, *labels, *people)
+        except RuntimeError:
+            # gh changes nothing when one name can't be resolved: apply the parts one by one, so an
+            # assignee GitHub refuses never holds back the labels. Removing an absent label or
+            # assignee is not an error worth failing on either.
+            if labels:
+                gh(*base, *labels, check=False)
+            if people:
+                gh(*base, *people, check=False)
     if plan["close"]:
         gh("issue", "close", str(number), "-R", repo())
 
@@ -879,7 +897,8 @@ def cmd_command(args):
     repair_labels(first)
     done = set()
     for _ in range(30):
-        issue = load_issue(args.issue)
+        # The first pass reuses the issue just read; later ones need the bot's own new replies.
+        issue = load_issue(args.issue) if done else first
         pending = pending_commands(issue, done)
         if not pending:
             return
@@ -917,8 +936,8 @@ def acknowledge(reply, cid):
     return record_comment(reply, {"event": "reply", "cid": cid})
 
 
-def cmd_scan(args):
-    issue = load_issue(args.issue)
+def cmd_scan(args, issue=None):
+    issue = issue or load_issue(args.issue)
     request = parse(issue["body"])
     found = problems(request)
     if outdated_request(request):
@@ -1051,7 +1070,9 @@ def cmd_intake(args):
         apply_plan(args.issue, empty_plan(
             add=["review"], remove=remove, unassign=[a["login"] for a in issue["assignees"]],
             reply=record_comment(text, {"event": "edited", "at": int(time.time())})))
-    cmd_scan(args)
+        cmd_scan(args)  # read again: the edit above changed its labels
+        return
+    cmd_scan(args, issue)
 
 
 def cmd_sweep(args):
@@ -1061,7 +1082,7 @@ def cmd_sweep(args):
     failed = []
     for issue in issues:
         try:
-            sweep_issue(issue, now)
+            sweep_issue(full_issue(issue), now)
         except Exception as error:  # one broken request must not stop the others
             print(f"sweep: request #{issue['number']} skipped: {error}", file=sys.stderr)
             failed.append(issue["number"])
@@ -1405,6 +1426,7 @@ def cmd_harvest(args):
     failed = []
     for issue in issues:
         try:
+            issue = full_issue(issue)
             harvest_issue(issue, now)
             catch_up_commands(issue, now)
         except Exception as error:  # one broken request must not stop the others
@@ -1418,12 +1440,14 @@ def cmd_plugins(args):
     """Who has updated: donors who posted /claim, /review or /release since the notice went out."""
     issues = gh_json("issue", "list", "-R", repo(), "--state", "all", "--limit", "1000",
                      "--json", "number,comments")
+    issues = [full_issue(issue) for issue in issues]
     print(json.dumps(plugin_adoption(issues, args.since or PLUGIN_NOTICE_SINCE), indent=2))
 
 
 def cmd_stats(args):
     issues = gh_json("issue", "list", "-R", repo(), "--state", "all", "--limit", "1000",
                      "--json", "number,author,comments")
+    issues = [full_issue(issue) for issue in issues]
     stats = build_stats(issues, time.time())
     with open(args.out, "w") as f:
         json.dump(stats, f, indent=2, sort_keys=True)
