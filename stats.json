@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-26T15:10:26.980631+00:00",
+  "generated_at": "2026-12-26T16:10:29.973247+00:00",
   "people": {
     "bran-flakes": {
       "delivered": 1,
@@ -40,7 +40,7 @@
       "delivered": 11,
       "donated_tokens": 6617771,
       "last_donation_at": "2026-12-26T13:40:14+00:00",
-      "merged": 9,
+      "merged": 10,
       "received_tokens": 0
     }
   },
@@ -52,7 +52,7 @@
   "totals": {
     "delivered": 13,
     "donated_tokens": 7520821,
-    "merged": 11,
+    "merged": 12,
     "requests": 29
   }
 }
