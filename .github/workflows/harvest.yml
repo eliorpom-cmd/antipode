@@ -19,7 +19,7 @@ jobs:
       issues: write
       actions: write  # starts Commands when a command is still waiting
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Harvest delivered branches
